@@ -1,0 +1,172 @@
+-- BufCtl テストランナー
+-- 使い方: nvim --headless -l tests/run.lua
+-- 終了コード: 0=成功, 1=失敗
+
+local failed = 0
+local passed = 0
+
+local function assert_eq(got, expected, msg)
+  if got ~= expected then
+    failed = failed + 1
+    io.stderr:write(string.format("  ✗ %s\n    expected: %s, got: %s\n", msg, vim.inspect(expected), vim.inspect(got)))
+  else
+    passed = passed + 1
+    io.write(string.format("  ✓ %s\n", msg))
+  end
+end
+
+local function assert_true(got, msg)
+  if not got then
+    failed = failed + 1
+    io.stderr:write(string.format("  ✗ %s\n    expected truthy, got %s\n", msg, vim.inspect(got)))
+  else
+    passed = passed + 1
+    io.write(string.format("  ✓ %s\n", msg))
+  end
+end
+
+local function assert_table_contains(t, key, msg)
+  if t == nil or t[key] == nil then
+    failed = failed + 1
+    io.stderr:write(string.format("  ✗ %s\n    key '%s' not found\n", msg, key))
+  else
+    passed = passed + 1
+    io.write(string.format("  ✓ %s\n", msg))
+  end
+end
+
+local function suite(name, fn)
+  io.write(string.format("\n--- %s ---\n", name))
+  local ok, err = pcall(fn)
+  if not ok then
+    failed = failed + 1
+    io.stderr:write(string.format("  ✗ SUITE ERROR: %s\n", err))
+  end
+end
+
+----------------------------------------------------------------------
+-- モジュール読み込み
+----------------------------------------------------------------------
+suite("require('bufctl')", function()
+  local ok, bufctl = pcall(require, "bufctl")
+  assert_true(ok, "require がエラーなく完了する")
+  assert_eq(type(bufctl.setup), "function", "bufctl.setup が存在する")
+  assert_eq(type(bufctl.open), "function", "bufctl.open が存在する")
+end)
+
+----------------------------------------------------------------------
+-- 設定 (config.lua)
+----------------------------------------------------------------------
+suite("config.lua", function()
+  local config = require("bufctl.config")
+
+  local cfg = config.get()
+  assert_eq(type(cfg.icons), "table", "icons テーブルが存在する")
+  assert_eq(type(cfg.icons.dir), "string", "icons.dir が文字列")
+  assert_eq(type(cfg.icons.current), "string", "icons.current が文字列")
+  assert_eq(type(cfg.window), "table", "window テーブルが存在する")
+  assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
+  assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
+  assert_eq(cfg.keymaps.open, "<leader>b", "デフォルト keymaps.open は <leader>b")
+
+  -- setup() によるマージ
+  config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
+  local merged = config.get()
+  assert_eq(merged.icons.dir, "TEST", "setup() で icons.dir を上書きできる")
+  assert_eq(merged.icons.file, "  ", "上書きしていない項目はデフォルトのまま")
+  assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
+  assert_eq(merged.window.anchor, "SW", "上書きしていない window 項目はデフォルトのまま")
+
+  -- 他のテスト用にデフォルトに戻す
+  config.setup({ icons = { dir = " 󰉋 " }, window = { border = "rounded" } })
+end)
+
+----------------------------------------------------------------------
+-- バッファ情報収集 (bufinfo.lua)
+----------------------------------------------------------------------
+suite("bufinfo.lua", function()
+  local bufinfo = require("bufctl.bufinfo")
+
+  -- 空のコレクション
+  local items, longest = bufinfo.collect(vim.fn.win_getid())
+  assert_eq(type(items), "table", "collect() がテーブルを返す")
+  assert_eq(type(longest), "number", "longest が数値")
+
+  -- テスト用バッファを作成
+  local test_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(test_buf, "test_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = test_buf })
+
+  local nofile_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_option_value("buflisted", true, { buf = nofile_buf })
+  -- 名前なしバッファは空文字のまま
+
+  items, longest = bufinfo.collect(vim.fn.win_getid())
+  assert_true(#items >= 2, "作成したバッファが収集される")
+
+  local found_test = false
+  local found_nofile = false
+  for _, item in ipairs(items) do
+    assert_eq(type(item.bufnr), "number", "各 item に bufnr (数値) が含まれる")
+    assert_eq(type(item.name), "string", "各 item に name が含まれる")
+    assert_eq(type(item.text), "string", "各 item に text (表示行) が含まれる")
+    assert_eq(type(item.is_current), "boolean", "各 item に is_current が含まれる")
+    assert_eq(type(item.is_modified), "boolean", "各 item に is_modified が含まれる")
+    assert_eq(type(item.is_term), "boolean", "各 item に is_term が含まれる")
+    assert_eq(type(item.icon), "string", "各 item に icon が含まれる")
+
+    if item.bufnr == test_buf then
+      found_test = true
+      assert_eq(item.name, "test_file.lua", "名前付きバッファの name は basename")
+    end
+    if item.bufnr == nofile_buf then
+      found_nofile = true
+      assert_eq(item.name, "No Name", "名前なしバッファの name は 'No Name'")
+    end
+  end
+
+  assert_true(found_test, "test_file.lua が結果に含まれる")
+  assert_true(found_nofile, "名前なしバッファが結果に含まれる")
+
+  -- クリーンアップ
+  vim.api.nvim_buf_delete(test_buf, { force = true })
+  vim.api.nvim_buf_delete(nofile_buf, { force = true })
+end)
+
+----------------------------------------------------------------------
+-- Picker インスタンス生成 (UI なしの範囲で)
+----------------------------------------------------------------------
+suite("picker.lua (new)", function()
+  local Picker = require("bufctl.picker")
+
+  local picker = Picker.new()
+  assert_eq(type(picker), "table", "new() がテーブルを返す")
+  assert_eq(type(picker.open), "function", "picker.open が存在する")
+  assert_eq(type(picker.close), "function", "picker.close が存在する")
+  assert_eq(type(picker.items), "table", "picker.items が初期化されている")
+  assert_eq(#picker.items, 0, "picker.items は空")
+  assert_eq(picker.longest, 0, "picker.longest は 0")
+  assert_eq(type(picker.pre_winid), "number", "pre_winid がウィンドウID")
+end)
+
+----------------------------------------------------------------------
+-- :BufCtl コマンドと <leader>b キーマップ
+----------------------------------------------------------------------
+suite("コマンド・キーマップ", function()
+  local commands = vim.api.nvim_get_commands({})
+  assert_eq(type(commands.BufCtl), "table", ":BufCtl コマンドが登録されている")
+
+  local map = vim.fn.maparg("<leader>b", "n")
+  assert_true(map ~= "", "<leader>b キーマップが登録されている")
+end)
+
+----------------------------------------------------------------------
+-- 結果
+----------------------------------------------------------------------
+io.write(string.format("\n=== %d passed, %d failed ===\n", passed, failed))
+if failed > 0 then
+  io.stderr:write(string.format("!!! %d 個のテストが失敗しました !!!\n", failed))
+end
+
+vim.cmd("qa!")
+os.exit(failed > 0 and 1 or 0)
