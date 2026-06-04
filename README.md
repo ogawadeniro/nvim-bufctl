@@ -14,7 +14,7 @@ Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `
 
 ```lua
 {
-  'rogawa/bufctl',
+  'ogawadeniro/nvim-bufctl',
   keys = { '<leader>b' },
   config = true,
 }
@@ -24,7 +24,7 @@ Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `
 
 ```lua
 use {
-  'rogawa/bufctl',
+  'ogawadeniro/nvim-bufctl',
   config = function()
     require('bufctl').setup()
   end,
@@ -34,7 +34,7 @@ use {
 **vim-plug**
 
 ```vim
-Plug 'rogawa/bufctl'
+Plug 'ogawadeniro/nvim-bufctl'
 " Restart Neovim or run:
 " :luafile %
 ```
@@ -42,7 +42,7 @@ Plug 'rogawa/bufctl'
 **vim.pack.add** (Neovim built-in)
 
 ```lua
-vim.pack.add('rogawa/bufctl')
+vim.pack.add('ogawadeniro/nvim-bufctl')
 ```
 
 Then ensure `<leader>b` is available after startup. No explicit `setup()` call is required.
