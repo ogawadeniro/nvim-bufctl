@@ -178,21 +178,21 @@ end
 
 -- ピッカー内のキーマップ設定
 function Picker:_setup_keymaps()
+    local cfg = config.get()
     local buf = self.bufnr
-    vim.api.nvim_buf_set_keymap(buf, "n", "<Enter>", "", {
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.select, "", {
         noremap = true,
         callback = function() self:_on_enter() end,
     })
-    vim.api.nvim_buf_set_keymap(buf, "n", "D", "", {
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.delete, "", {
         noremap = true,
         callback = function() self:_on_delete() end,
     })
-    vim.api.nvim_buf_set_keymap(buf, 'n', 'q', '', {
-        callback = function() self:close() end,
-    })
-    vim.api.nvim_buf_set_keymap(buf, 'n', '<Esc>', '', {
-        callback = function() self:close() end,
-    })
+    for _, lhs in ipairs(cfg.keymaps.close) do
+        vim.api.nvim_buf_set_keymap(buf, 'n', lhs, '', {
+            callback = function() self:close() end,
+        })
+    end
 end
 
 -- Enter: 選択行のバッファに移動
