@@ -190,6 +190,9 @@ function Picker:_setup_keymaps()
     vim.api.nvim_buf_set_keymap(buf, 'n', 'q', '', {
         callback = function() self:close() end,
     })
+    vim.api.nvim_buf_set_keymap(buf, 'n', '<Esc>', '', {
+        callback = function() self:close() end,
+    })
 end
 
 -- Enter: 選択行のバッファに移動
