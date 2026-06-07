@@ -45,13 +45,12 @@ Plug 'ogawadeniro/nvim-bufctl'
 vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
 ```
 
-Then ensure `<leader>b` is available after startup. No explicit `setup()` call is required.
-
-The plugin works out of the box — just install it and `<leader>b>` will be ready.
 
 ## Setup
 
-`setup()` is optional. Call it only if you want to customize defaults:
+explicit `setup()` call is required.  
+
+defaults:
 
 ```lua
 require('bufctl').setup({
