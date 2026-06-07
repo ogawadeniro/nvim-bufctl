@@ -42,7 +42,7 @@ Plug 'ogawadeniro/nvim-bufctl'
 **vim.pack.add** (Neovim built-in)
 
 ```lua
-vim.pack.add('ogawadeniro/nvim-bufctl')
+vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
 ```
 
 Then ensure `<leader>b` is available after startup. No explicit `setup()` call is required.
@@ -66,7 +66,7 @@ require('bufctl').setup({
     open   = '<leader>b',
     select = '<Enter>',
     delete = 'D',
-    close  = 'q',
+    close  = {"q", "<Esc>"}, -- Must be a table.
   },
   window = {
     border  = 'rounded',
