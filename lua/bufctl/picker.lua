@@ -77,7 +77,7 @@ end
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
 function Picker:_notify(msg, level)
     -- 通知が無効なら何も出さない（setup() の変更を即時反映するため毎回参照する）
-    if config.get().notifications == false then
+    if not config.get().notifications then
         return
     end
     vim.notify(msg, level, { title = "BufCtl" })
