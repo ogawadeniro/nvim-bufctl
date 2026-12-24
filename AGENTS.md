@@ -45,7 +45,8 @@ No other external deps. Confirmation uses `vim.fn.input` (built-in).
 | `v` | Open selected buffer in a vertical split |
 | `t` | Open selected buffer in a new tab |
 | `D` | Delete selected buffer (confirms via input if modified) |
-| `P` | Toggle preview of selected buffer (non-focusable float window) |
+| `p` | Toggle preview of selected buffer (focusable float window) |
+| `P` | Toggle focus between the picker and the preview |
 | `g?` | Show keymap help in a floating window |
 | `q` / `<Esc>` | Close picker |
 
