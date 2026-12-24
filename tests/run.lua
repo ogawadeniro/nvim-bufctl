@@ -3116,6 +3116,8 @@ suite("picker.lua (右隅配置のプレビュー)", function()
     if pcfg.anchor == "NE" or pcfg.anchor == "SE" then
       left = left - outer_width
     end
+    -- Neovim の実際の配置と同じく画面内に収まる左端へクランプする
+    left = math.max(0, math.min(vim.o.columns - outer_width, left))
     return {
       left = left,
       right = left + outer_width,
@@ -3208,6 +3210,115 @@ suite("picker.lua (右隅配置のプレビュー)", function()
     reopened:close()
     assert_true(not vim.api.nvim_win_is_valid(preview_winid),
       "再オープンしたピッカーを閉じるとプレビューも閉じる")
+
+    -- 右隅配置のピッカーを開いたまま端末幅を縮小しても重ならない
+    config.setup({ window = { position = "bottom-right", border = "rounded" } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local narrow_picker = Picker.new()
+    narrow_picker:open()
+    local narrow_winid = narrow_picker.winid
+    local narrow_bufnr = narrow_picker.bufnr
+    assert_true(narrow_winid ~= nil and vim.api.nvim_win_is_valid(narrow_winid),
+      "縮小テスト用の右隅ピッカーが開く")
+    local narrow_row
+    for i, item in ipairs(narrow_picker.items) do
+      if item.bufnr == target_buf then
+        narrow_row = i
+      end
+    end
+    assert_true(narrow_row ~= nil, "縮小テスト用の対象バッファが一覧に含まれる")
+    local narrow_cfg = vim.api.nvim_win_get_config(narrow_winid)
+    local narrow_bt = border_thickness(narrow_cfg.border)
+    local picker_outer_width = narrow_cfg.width + narrow_bt.left + narrow_bt.right
+    vim.api.nvim_win_set_cursor(narrow_winid, { narrow_row, 0 })
+    narrow_picker:_on_preview()
+    assert_true(narrow_picker.preview_winid ~= nil
+      and vim.api.nvim_win_is_valid(narrow_picker.preview_winid),
+      "縮小前はプレビューが開く")
+
+    -- 端末幅を縮小し CursorMoved で追従させる
+    local shrunk_columns = math.min(80, picker_outer_width + 20)
+    vim.o.columns = shrunk_columns
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = narrow_bufnr })
+    local shrunk_preview = narrow_picker.preview_winid
+    assert_true(shrunk_preview ~= nil and vim.api.nvim_win_is_valid(shrunk_preview),
+      "端末幅を縮小しても CursorMoved でプレビューが維持される")
+    local shrunk_pbox = picker_outer_box(narrow_winid)
+    local shrunk_vbox = window_outer_box(shrunk_preview)
+    assert_true(shrunk_vbox.left >= 0 and shrunk_vbox.right <= shrunk_columns,
+      "端末幅縮小後のプレビュー外枠が画面内に収まる")
+    assert_eq(shrunk_vbox.right, shrunk_pbox.left,
+      "端末幅縮小後のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(shrunk_vbox.right <= shrunk_pbox.left,
+      "端末幅縮小後のプレビュー外枠がピッカー外枠と重ならない")
+    assert_eq(shrunk_vbox.left, 0,
+      "端末幅縮小後もプレビューが画面左端まで残り幅いっぱいに広がる")
+
+    -- _on_preview で閉じて再度開いても縮小後の配置で重ならない
+    narrow_picker:_on_preview()
+    assert_eq(narrow_picker.preview_winid, nil, "縮小後に _on_preview でプレビューを閉じられる")
+    narrow_picker:_on_preview()
+    local toggled_preview = narrow_picker.preview_winid
+    assert_true(toggled_preview ~= nil and vim.api.nvim_win_is_valid(toggled_preview),
+      "縮小後に _on_preview でプレビューを開き直せる")
+    local toggled_vbox = window_outer_box(toggled_preview)
+    assert_eq(toggled_vbox.right, shrunk_pbox.left,
+      "縮小後の _on_preview で開いたプレビュー外枠がピッカー外枠に隣接する")
+    assert_true(toggled_vbox.right <= shrunk_pbox.left,
+      "縮小後の _on_preview で開いたプレビュー外枠がピッカー外枠と重ならない")
+    assert_true(toggled_vbox.left >= 0 and toggled_vbox.right <= shrunk_columns,
+      "縮小後の _on_preview で開いたプレビュー外枠が画面内に収まる")
+
+    -- フォーカスを移して再表示しても縮小後の配置で重ならない
+    vim.fn.win_gotoid(orig_win)
+    local reopened_narrow = Picker.new()
+    reopened_narrow:open()
+    assert_eq(vim.api.nvim_get_current_win(), narrow_winid,
+      "縮小後の再表示で既存のピッカーへフォーカスが戻る")
+    local reopened_narrow_pbox = picker_outer_box(narrow_winid)
+    local reopened_narrow_vbox = window_outer_box(toggled_preview)
+    assert_eq(reopened_narrow_vbox.right, reopened_narrow_pbox.left,
+      "縮小後の再表示でもプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(reopened_narrow_vbox.right <= reopened_narrow_pbox.left,
+      "縮小後の再表示でもプレビュー外枠がピッカー外枠と重ならない")
+    assert_true(reopened_narrow_vbox.left >= 0
+      and reopened_narrow_vbox.right <= shrunk_columns,
+      "縮小後の再表示でもプレビュー外枠が画面内に収まる")
+
+    -- 残り幅がボーダーと1セルの内寸に満たない場合は CursorMoved で閉じる
+    local too_narrow_columns = picker_outer_width + 2
+    assert_true(too_narrow_columns >= 12,
+      "狭い画面のテスト条件を満たせるピッカー幅である")
+    vim.o.columns = too_narrow_columns
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = narrow_bufnr })
+    assert_true(not vim.api.nvim_win_is_valid(toggled_preview),
+      "残り幅が足りないと CursorMoved でプレビューが閉じる")
+    assert_eq(reopened_narrow.preview_winid, nil,
+      "残り幅が足りないと preview_winid がクリアされる")
+    local win_count_before = #vim.api.nvim_list_wins()
+    reopened_narrow:_on_preview()
+    assert_eq(reopened_narrow.preview_winid, nil,
+      "残り幅が足りない画面では _on_preview でプレビューが開かない")
+    assert_eq(#vim.api.nvim_list_wins(), win_count_before,
+      "残り幅が足りない画面では新しいウィンドウも増えない")
+
+    -- ピッカー幅が画面幅を超えてもプレビューは表示されない
+    local wider_than_screen = picker_outer_width - 1
+    if wider_than_screen >= 12 then
+      vim.o.columns = wider_than_screen
+      reopened_narrow:_on_preview()
+      assert_eq(reopened_narrow.preview_winid, nil,
+        "ピッカー幅が画面幅を超える場合はプレビューが開かない")
+      assert_eq(#vim.api.nvim_list_wins(), win_count_before,
+        "ピッカー幅が画面幅を超える場合も新しいウィンドウは増えない")
+    end
+
+    reopened_narrow:close()
+    assert_true(not vim.api.nvim_win_is_valid(toggled_preview),
+      "縮小テストのピッカーを閉じるとプレビューも閉じる")
   end
 
   local ok, err = pcall(run_tests)
