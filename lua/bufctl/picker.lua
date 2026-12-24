@@ -153,11 +153,20 @@ local function preview_geometry(picker_winid)
     -- ピッカー外枠 (ボーダー含む) の幅を先に求める
     local pborder = border_thickness(pcfg.border)
     local picker_width = (pcfg.width or 0) + pborder.left + pborder.right
-    -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
-    -- anchor と col からピッカー外枠の左端を求める
-    local picker_left = pcfg.col or 0
-    if pcfg.anchor == 'NE' or pcfg.anchor == 'SE' then
-        picker_left = picker_left - picker_width
+    -- ピッカー外枠の左端を求める
+    local picker_left
+    if pcfg.relative == 'editor' then
+        -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
+        -- anchor と col からピッカー外枠の左端を求める
+        picker_left = pcfg.col or 0
+        if pcfg.anchor == 'NE' or pcfg.anchor == 'SE' then
+            picker_left = picker_left - picker_width
+        end
+    else
+        -- 'editor' 以外では col が画面の絶対座標ではないため、
+        -- ボーダー外枠基準の絶対座標を返す nvim_win_get_position を使う
+        local ppos = vim.api.nvim_win_get_position(picker_winid)
+        picker_left = ppos[2]
     end
     -- ピッカー幅が画面幅を超える場合も含め、Neovim の実際の配置と同じく
     -- 画面内に収まる左端へクランプする (右隅配置で端末を縮小した場合に備える)
