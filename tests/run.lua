@@ -1006,10 +1006,10 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     assert_eq(auto.col, 0, "未指定時は col が 0 になる")
   end
 
-  -- 4隅それぞれの配置 (anchor / row / col)
+  -- 4隅それぞれの配置 (anchor / row / col はボーダーを含む外枠の角座標)
   local corners = {
-    { position = "top-left", anchor = "NW", row = 1, col = 0 },
-    { position = "top-right", anchor = "NE", row = 1, col = vim.o.columns },
+    { position = "top-left", anchor = "NW", row = 0, col = 0 },
+    { position = "top-right", anchor = "NE", row = 0, col = vim.o.columns },
     { position = "bottom-left", anchor = "SW", row = vim.o.lines - vim.o.cmdheight, col = 0 },
     { position = "bottom-right", anchor = "SE", row = vim.o.lines - vim.o.cmdheight, col = vim.o.columns },
   }
@@ -1019,8 +1019,10 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     assert_true(corner_cfg ~= nil, "position=" .. c.position .. " でピッカーが開く")
     if corner_cfg then
       assert_eq(corner_cfg.anchor, c.anchor, "position=" .. c.position .. " の anchor が一致する")
-      assert_eq(corner_cfg.row, c.row, "position=" .. c.position .. " の row が一致する")
-      assert_eq(corner_cfg.col, c.col, "position=" .. c.position .. " の col が一致する")
+      assert_eq(corner_cfg.row, c.row,
+        "position=" .. c.position .. " の外枠の row が画面端に一致する")
+      assert_eq(corner_cfg.col, c.col,
+        "position=" .. c.position .. " の外枠の col が画面端に一致する")
       assert_within_screen(corner_cfg, "position=" .. c.position .. " のウィンドウが画面内に収まる")
     end
   end

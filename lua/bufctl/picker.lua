@@ -387,9 +387,9 @@ function Picker:_ensure_window(rows)
     local position = cfg.window.position
     local anchor, row, col
     if position == 'top-left' then
-        anchor, row, col = 'NW', 1, 0
+        anchor, row, col = 'NW', 0, 0
     elseif position == 'top-right' then
-        anchor, row, col = 'NE', 1, vim.o.columns
+        anchor, row, col = 'NE', 0, vim.o.columns
     elseif position == 'bottom-right' then
         anchor, row, col = 'SE', vim.o.lines - vim.o.cmdheight, vim.o.columns
     else
