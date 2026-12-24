@@ -9,6 +9,8 @@ Picker.__index = Picker
 
 -- extmark 用の名前空間 (devicon の色付けに使う)
 local ICON_NS = vim.api.nvim_create_namespace("bufctl_icons")
+-- ヘルプウィンドウ内のバッファスタイル表示に使う名前空間
+local HELP_NS = vim.api.nvim_create_namespace("bufctl_help")
 local augroup = vim.api.nvim_create_augroup('bufctl', {})
 
 -- 省略記号 (U+2026)。表示幅は ambiwidth 設定に依存するため都度計測する
@@ -18,6 +20,14 @@ local ELLIPSIS = "…"
 local PICKER_TITLE = " BufCtl "
 local HELP_TITLE = " BufCtl Help "
 local PREVIEW_TITLE = " BufCtl Preview "
+
+-- キーマップヘルプに並べるバッファ状態ラベルと対応ハイライトグループ
+local HELP_BUFFER_STYLES = {
+    { label = 'Current buffer', hl = 'BufCtlNameNormalCurrent' },
+    { label = 'Modified buffer', hl = 'BufCtlNameNormalModified' },
+    { label = 'Terminal buffer', hl = 'BufCtlNameTerm' },
+    { label = 'No name buffer', hl = 'BufCtlNameNoFile' },
+}
 
 -- 描画幅 (セル数) を統一して計測する
 -- タブ・全角文字・ambiwidth を考慮して strdisplaywidth で統一計測する
@@ -912,6 +922,8 @@ function Picker:_apply_highlights()
             vim.api.nvim_set_hl(0, 'BufCtlName' .. base.name .. attr.suffix, spec)
         end
     end
+    -- ヘルプ内のセクションヘッダは標準の見出しグループにリンクする
+    vim.api.nvim_set_hl(0, 'BufCtlHelpHeader', { link = 'Title' })
 end
 
 -- カーソル非表示 / cursorline / 行頭固定
@@ -1067,15 +1079,17 @@ function Picker:_help_lines()
         { key = keymaps.help, desc = 'Show keymap help' },
         { key = close_keys, desc = 'Close picker' },
     }
-    -- キー列の表示幅を揃える
-    local key_width = 0
+    local lines = { 'Key maps:' }
+    -- キーと説明は単一スペース区切りで並べる (列パディングは行わない)
     for _, entry in ipairs(entries) do
-        key_width = math.max(key_width, display_width(entry.key))
+        table.insert(lines, entry.key .. ' ' .. entry.desc)
     end
-    local lines = {}
-    for _, entry in ipairs(entries) do
-        local pad = string.rep(' ', key_width - display_width(entry.key) + 2)
-        table.insert(lines, entry.key .. pad .. entry.desc)
+    -- バッファ状態ごとのラベル行を並べ、文字自体は _on_help で extmark により
+    -- 実際のスタイル (下線・色) を適用する (説明単語は書かない)
+    table.insert(lines, '')
+    table.insert(lines, 'Buffer styles:')
+    for _, style in ipairs(HELP_BUFFER_STYLES) do
+        table.insert(lines, style.label)
     end
     return lines
 end
@@ -1107,6 +1121,26 @@ function Picker:_on_help()
 
     local bufnr = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+    -- ヘルプ内のセクションヘッダとバッファ状態ラベルにハイライトを付ける
+    -- (modifiable=false にする前に extmark を付与し、グループ未定義を避けるため先に定義する)
+    self:_apply_highlights()
+    for row, line in ipairs(lines) do
+        if line == 'Key maps:' or line == 'Buffer styles:' then
+            vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, 0, {
+                end_col = #line,
+                hl_group = 'BufCtlHelpHeader',
+            })
+        end
+        for _, style in ipairs(HELP_BUFFER_STYLES) do
+            if line == style.label then
+                -- インデントはなくラベル文字列全体を覆う
+                vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, 0, {
+                    end_col = #style.label,
+                    hl_group = style.hl,
+                })
+            end
+        end
+    end
     vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
     vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
     -- 外部操作でヘルプウィンドウが閉じられたらバッファも破棄させる
