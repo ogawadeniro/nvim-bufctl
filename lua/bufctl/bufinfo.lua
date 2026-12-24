@@ -38,7 +38,8 @@ function M.collect(pre_winid)
 
         local is_term = info.name:match('^term://') ~= nil
         local is_modified = info.changed == 1
-        local is_current = info.windows and info.windows[1] == pre_winid
+        -- 同じバッファが複数ウィンドウに表示されていても判定できるよう、ID の含有でチェックする
+        local is_current = info.windows ~= nil and vim.tbl_contains(info.windows, pre_winid)
 
         -- アイコン決定: 端末 > 無名 > devicons > フォールバック
         local icon, icon_hl

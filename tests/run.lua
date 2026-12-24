@@ -155,6 +155,51 @@ suite("bufinfo.lua", function()
   assert_true(found_test, "test_file.lua が結果に含まれる")
   assert_true(found_nofile, "名前なしバッファが結果に含まれる")
 
+  -- 同じバッファを2ウィンドウで表示し、windows[1] でないウィンドウがカレントでも判定できるか確認
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_buf = vim.api.nvim_get_current_buf()
+  local multi_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(multi_buf, "multi_window.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = multi_buf })
+  vim.api.nvim_win_set_buf(orig_win, multi_buf)
+  vim.cmd("split")
+  local second_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(second_win, multi_buf)
+
+  -- getbufinfo の windows[1] ではない方のウィンドウを pre_winid にして検証する
+  local winfo = vim.fn.getbufinfo(multi_buf)[1]
+  local pre_winid = winfo.windows[1] == second_win and orig_win or second_win
+  local multi_item
+  for _, item in ipairs(bufinfo.collect(pre_winid)) do
+    if item.bufnr == multi_buf then
+      multi_item = item
+      break
+    end
+  end
+  assert_true(multi_item ~= nil, "複数ウィンドウで開いたバッファの item が収集される")
+  if multi_item then
+    assert_true(multi_item.is_current, "windows[1] でないウィンドウがカレントでも is_current が true")
+  end
+  -- 画面に表示していないバッファは is_current が false になること
+  local hidden_item
+  for _, item in ipairs(bufinfo.collect(pre_winid)) do
+    if item.bufnr == test_buf then
+      hidden_item = item
+      break
+    end
+  end
+  assert_true(hidden_item ~= nil, "非表示バッファの item が収集される")
+  if hidden_item then
+    assert_eq(hidden_item.is_current, false, "非表示バッファは is_current が false")
+  end
+
+  -- 後始末: 追加したウィンドウを閉じて元のバッファへ戻す
+  if vim.api.nvim_win_is_valid(second_win) then
+    vim.api.nvim_win_close(second_win, true)
+  end
+  vim.api.nvim_win_set_buf(orig_win, orig_buf)
+  vim.api.nvim_buf_delete(multi_buf, { force = true })
+
   -- クリーンアップ
   vim.api.nvim_buf_delete(test_buf, { force = true })
   vim.api.nvim_buf_delete(nofile_buf, { force = true })
@@ -486,6 +531,7 @@ suite("picker.lua (開閉)", function()
     assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), "初回 open() でピッカーウィンドウが作成される")
     assert_eq(vim.api.nvim_get_current_win(), picker_winid, "初回 open() でピッカーがアクティブになる")
     assert_eq(vim.o.guicursor, "a:ver1", "ピッカー表示中は guicursor が設定される")
+    assert_eq(vim.api.nvim_get_option_value("signcolumn", { win = picker_winid }), "no", "初回 open() から signcolumn が no に設定される")
 
     -- 非アクティブだが表示中: 別インスタンスの M.open() でも既存ウィンドウへ移動し描画が継続する
     vim.fn.win_gotoid(orig_win)
@@ -508,6 +554,77 @@ suite("picker.lua (開閉)", function()
     vim.api.nvim_buf_delete(picker_bufnr, { force = true })
   end
   vim.api.nvim_buf_delete(test_buf, { force = true })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker の削除後処理 (カーソル位置のクランプ)
+----------------------------------------------------------------------
+suite("picker.lua (削除後処理)", function()
+  local Picker = require("bufctl.picker")
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 削除対象 (先頭) と残るバッファ (末尾) を用意する
+  local delete_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(delete_buf, "delete_target.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = delete_buf })
+  local keep_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(keep_buf, "keep_target.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = keep_buf })
+
+  local picker = Picker.new()
+  picker:open()
+  assert_true(picker.winid ~= nil and vim.api.nvim_win_is_valid(picker.winid), "ピッカーが開く")
+
+  -- 先頭行の削除対象を選択する (見つからなければ末尾行を使う)
+  local delete_row
+  for i, item in ipairs(picker.items) do
+    if item.bufnr == delete_buf then
+      delete_row = i
+      break
+    end
+  end
+  assert_true(delete_row ~= nil, "削除対象バッファが一覧に含まれる")
+  if delete_row then
+    -- 削除対象が末尾行になるよう並べ替えて、行数減少時のクランプを確実に検証する
+    local target_item = table.remove(picker.items, delete_row)
+    table.insert(picker.items, target_item)
+    local before_count = #picker.items
+    picker:_render()
+    vim.api.nvim_win_set_cursor(picker.winid, { before_count, 0 })
+    picker:_on_delete()
+
+    assert_eq(#picker.items, before_count - 1, "削除後に item が1件減る")
+    local row = vim.api.nvim_win_get_cursor(picker.winid)[1]
+    assert_true(row >= 1 and row <= #picker.items, "削除後もカーソルが有効範囲に収まる")
+    assert_eq(row, #picker.items, "末尾行を削除した場合は最終行へクランプされる")
+  end
+
+  -- 後始末: ピッカーとテスト用バッファを閉じて元に戻す
+  local picker_bufnr = picker.bufnr
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    picker:close()
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  if vim.api.nvim_buf_is_valid(delete_buf) then
+    vim.api.nvim_buf_delete(delete_buf, { force = true })
+  end
+  if vim.api.nvim_buf_is_valid(keep_buf) then
+    vim.api.nvim_buf_delete(keep_buf, { force = true })
+  end
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
