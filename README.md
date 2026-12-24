@@ -78,7 +78,7 @@ require('bufctl').setup({
 
 All fields shown above are the defaults — omit any key to keep the default.
 
-Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. If you customize icons, specify only the glyph itself (spaces around custom icons would be doubled).
+Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. `dir`, `term`, `file`, and `current` are followed by a space, while `modified` is preceded by a space, so trailing spaces on the former or a leading space on `modified` in custom icons would double the spacing.
 
 You can also open the picker programmatically or via a command:
 
