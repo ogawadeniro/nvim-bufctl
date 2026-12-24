@@ -105,6 +105,9 @@ local function preview_geometry(picker_winid, height)
     return { row = row, col = col, width = width, height = height }
 end
 
+-- テストから配置計算を検証できるよう内部関数として公開する
+Picker._preview_geometry = preview_geometry
+
 function Picker.new()
     local self = setmetatable({}, Picker)
     -- 前回のピッカー情報をグローバルから引き継ぐ (再表示時に再利用)
@@ -124,11 +127,15 @@ function Picker.new()
     -- プレビュー状態もグローバルから引き継ぎ、無効なら掃除する
     self.preview_winid = vim.g.bufctl_preview_winid
     self.preview_bufnr = vim.g.bufctl_preview_bufnr
-    if not (self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid)) then
-        self.preview_winid = nil
-        self.preview_bufnr = nil
+    local picker_win_ok = self.winid ~= nil and vim.api.nvim_win_is_valid(self.winid)
+    local preview_win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
+    local preview_buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    if not (picker_win_ok and preview_win_ok and preview_buf_ok) then
+        -- ピッカーが無効なら孤立プレビューとして破棄し、バッファ無効時も作り直せるようにする
+        self:_close_preview()
+    else
+        self:_store_preview_state()
     end
-    self:_store_preview_state()
     -- ヘルプにフォーカスがある状態で新しい Picker が作られたら、孤児ヘルプを閉じて
     -- ピッカーへフォーカスを戻す (pre_winid にヘルプウィンドウを採用しない)
     if self.help_winid and vim.api.nvim_get_current_win() == self.help_winid then
@@ -303,6 +310,31 @@ function Picker:_close_preview()
     end
 end
 
+-- プレビューウィンドウ・バッファのどちらかが無効なら閉じて掃除する
+function Picker:_cleanup_invalid_preview()
+    if not (self.preview_winid or self.preview_bufnr) then
+        return
+    end
+    local win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
+    local buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    if not (win_ok and buf_ok) then
+        self:_close_preview()
+    end
+end
+
+-- ピッカーウィンドウが close() を経由せず閉じられたときの後始末
+-- @param closed_winid number: 閉じられたウィンドウID
+function Picker:_on_picker_win_closed(closed_winid)
+    if self.winid ~= closed_winid then
+        return
+    end
+    -- 孤児になるプレビューとヘルプを閉じて状態をクリアする
+    self:_close_preview()
+    self:_close_help(false)
+    self.bufnr = nil
+    self.winid = nil
+end
+
 -- バッファとウィンドウが共に有効か
 function Picker:_is_valid()
     return self.bufnr and vim.api.nvim_buf_is_valid(self.bufnr)
@@ -369,6 +401,20 @@ function Picker:_ensure_window(rows)
     -- グローバルに保存して再表示時に再利用できるようにする
     vim.g.bufctl_bufnr = bufnr
     vim.g.bufctl_winid = winid
+    -- ピッカーが外部から閉じられた場合にプレビューやヘルプを残さないよう監視する
+    vim.api.nvim_clear_autocmds({
+        group = augroup,
+        event = 'WinClosed',
+        pattern = tostring(winid),
+    })
+    vim.api.nvim_create_autocmd('WinClosed', {
+        group = augroup,
+        pattern = tostring(winid),
+        once = true,
+        callback = function()
+            self:_on_picker_win_closed(winid)
+        end,
+    })
     return true
 end
 
@@ -598,10 +644,9 @@ end
 -- プレビューバッファの内容とウィンドウ形状を対象 item に合わせて更新する
 -- @param item table: プレビュー対象の item
 function Picker:_render_preview(item)
-    if not (self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid)) then
-        return
-    end
-    if not (self.preview_bufnr and vim.api.nvim_buf_is_valid(self.preview_bufnr)) then
+    -- ウィンドウだけでなくバッファの有効性も確認し、無効なら閉じて作り直せるようにする
+    self:_cleanup_invalid_preview()
+    if not (self.preview_winid and self.preview_bufnr) then
         return
     end
     local max_rows = math.min(200, math.max(1, vim.o.lines - 4))
@@ -635,11 +680,11 @@ function Picker:_update_preview()
     if not (self.preview_winid or self.preview_bufnr) then
         return
     end
-    -- 外部操作で閉じられた場合は無効状態を掃除して終わる
-    if not (self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid)) then
-        self.preview_winid = nil
-        self.preview_bufnr = nil
-        self:_store_preview_state()
+    local win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
+    local buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    -- 外部操作でウィンドウ・バッファが閉じられた場合は無効状態を掃除して終わる
+    if not (win_ok and buf_ok) then
+        self:_cleanup_invalid_preview()
         return
     end
     local item = self.items[vim.fn.line('.')]
@@ -657,11 +702,7 @@ function Picker:_on_preview()
         return
     end
     -- 外部操作で無効になったプレビュー状態を掃除する
-    if self.preview_winid and not vim.api.nvim_win_is_valid(self.preview_winid) then
-        self.preview_winid = nil
-        self.preview_bufnr = nil
-        self:_store_preview_state()
-    end
+    self:_cleanup_invalid_preview()
     -- 既に開いていれば閉じて終わる (トグル)
     if self.preview_winid then
         self:_close_preview()
