@@ -87,6 +87,8 @@ suite("config.lua", function()
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
   assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
+  assert_eq(cfg.window.position, "bottom-left", "デフォルト window.position は bottom-left")
+  assert_eq(cfg.window.anchor, false, "デフォルト window.anchor は false (position から自動決定)")
   assert_eq(cfg.window.row, false, "デフォルト window.row は false (自動配置)")
   assert_eq(cfg.window.col, false, "デフォルト window.col は false (自動配置)")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
@@ -103,7 +105,7 @@ suite("config.lua", function()
   assert_eq(merged.icons.dir, "TEST", "setup() で icons.dir を上書きできる")
   assert_eq(merged.icons.file, "", "上書きしていない項目はデフォルトのまま")
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
-  assert_eq(merged.window.anchor, "SW", "上書きしていない window 項目はデフォルトのまま")
+  assert_eq(merged.window.anchor, false, "上書きしていない window 項目はデフォルトのまま")
 
   -- setup() の再呼び出しでは前回の上書きを引き継がない
   config.setup({ window = { anchor = "NW" } })
@@ -119,7 +121,8 @@ suite("config.lua", function()
   -- setup({}) で全デフォルトに戻る
   config.setup({})
   local reset = config.get()
-  assert_eq(reset.window.anchor, "SW", "setup({}) で window.anchor がデフォルトに戻る")
+  assert_eq(reset.window.anchor, false, "setup({}) で window.anchor がデフォルトに戻る")
+  assert_eq(reset.window.position, "bottom-left", "setup({}) で window.position がデフォルトに戻る")
   assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
   assert_eq(reset.notifications, true, "setup({}) で notifications が true に戻る")
 end)
@@ -883,44 +886,86 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     return wcfg
   end
 
-  -- 未指定 (false) 時は従来の自動配置 (最下行の2行上・左端)
+  -- 未指定時はデフォルト位置 (左下・画面端に余白なし) に配置される
   config.setup({ window = { row = false, col = false } })
   local auto = open_once()
   assert_true(auto ~= nil, "未指定時にピッカーが開く")
   if auto then
-    assert_eq(auto.row, vim.opt.lines:get() - 2, "未指定時は row が画面下寄りの自動配置になる")
+    assert_eq(auto.anchor, "SW", "未指定時は anchor が SW になる")
+    assert_eq(auto.row, vim.o.lines - vim.o.cmdheight, "未指定時は row が画面下端の配置になる")
     assert_eq(auto.col, 0, "未指定時は col が 0 になる")
   end
 
+  -- 4隅それぞれの配置 (anchor / row / col)
+  local corners = {
+    { position = "top-left", anchor = "NW", row = 1, col = 0 },
+    { position = "top-right", anchor = "NE", row = 1, col = vim.o.columns },
+    { position = "bottom-left", anchor = "SW", row = vim.o.lines - vim.o.cmdheight, col = 0 },
+    { position = "bottom-right", anchor = "SE", row = vim.o.lines - vim.o.cmdheight, col = vim.o.columns },
+  }
+  for _, c in ipairs(corners) do
+    config.setup({ window = { position = c.position } })
+    local corner_cfg = open_once()
+    assert_true(corner_cfg ~= nil, "position=" .. c.position .. " でピッカーが開く")
+    if corner_cfg then
+      assert_eq(corner_cfg.anchor, c.anchor, "position=" .. c.position .. " の anchor が一致する")
+      assert_eq(corner_cfg.row, c.row, "position=" .. c.position .. " の row が一致する")
+      assert_eq(corner_cfg.col, c.col, "position=" .. c.position .. " の col が一致する")
+    end
+  end
+
+  -- 不正な position は bottom-left にフォールバックする
+  config.setup({ window = { position = "invalid" } })
+  local invalid_pos = open_once()
+  assert_true(invalid_pos ~= nil, "不正な position でもピッカーが開く")
+  if invalid_pos then
+    assert_eq(invalid_pos.anchor, "SW", "不正な position は bottom-left の anchor にフォールバックする")
+    assert_eq(invalid_pos.row, vim.o.lines - vim.o.cmdheight,
+      "不正な position は bottom-left の row にフォールバックする")
+    assert_eq(invalid_pos.col, 0, "不正な position は bottom-left の col にフォールバックする")
+  end
+
   -- row / col を指定した場合はその値が使われる
-  config.setup({ window = { row = 5, col = 10 } })
+  config.setup({ window = { position = "top-right", row = 5, col = 10 } })
   local fixed = open_once()
   assert_true(fixed ~= nil, "位置指定でもピッカーが開く")
   if fixed then
+    assert_eq(fixed.anchor, "NE", "position 由来の anchor は維持される")
     assert_eq(fixed.row, 5, "指定した window.row が反映される")
     assert_eq(fixed.col, 10, "指定した window.col が反映される")
   end
 
-  -- 一度数値で設定した後に false を渡すと自動配置に戻る
+  -- anchor を文字列で指定した場合は position 由来の anchor を上書きする
+  config.setup({ window = { position = "bottom-left", anchor = "NE" } })
+  local anchor_override = open_once()
+  assert_true(anchor_override ~= nil, "anchor 指定でもピッカーが開く")
+  if anchor_override then
+    assert_eq(anchor_override.anchor, "NE", "指定した window.anchor が反映される")
+    assert_eq(anchor_override.row, vim.o.lines - vim.o.cmdheight,
+      "anchor 上書きでも position 由来の row は維持される")
+    assert_eq(anchor_override.col, 0, "anchor 上書きでも position 由来の col は維持される")
+  end
+
+  -- 一度数値で設定した後に false を渡すと position の自動配置に戻る
   config.setup({ window = { row = false, col = false } })
   local reset = open_once()
   assert_true(reset ~= nil, "false 指定でもピッカーが開く")
   if reset then
-    assert_eq(reset.row, vim.opt.lines:get() - 2, "false で row が自動配置に戻る")
+    assert_eq(reset.row, vim.o.lines - vim.o.cmdheight, "false で row が自動配置に戻る")
     assert_eq(reset.col, 0, "false で col が自動配置に戻る")
   end
 
-  -- 数値以外 (文字列) を渡した場合は自動配置にフォールバックする
+  -- 数値以外 (文字列) を渡した場合は position の自動配置にフォールバックする
   config.setup({ window = { row = "invalid", col = "invalid" } })
   local fallback = open_once()
   assert_true(fallback ~= nil, "数値以外の位置指定でもピッカーが開く")
   if fallback then
-    assert_eq(fallback.row, vim.opt.lines:get() - 2, "数値以外の row は自動配置にフォールバックする")
+    assert_eq(fallback.row, vim.o.lines - vim.o.cmdheight, "数値以外の row は自動配置にフォールバックする")
     assert_eq(fallback.col, 0, "数値以外の col は自動配置にフォールバックする")
   end
 
   -- 後始末: 設定・グローバルを元に戻す
-  config.setup({ window = { row = false, col = false } })
+  config.setup({ window = { row = false, col = false, anchor = false, position = "bottom-left" } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved

@@ -373,17 +373,30 @@ function Picker:_ensure_window(rows)
         bufnr = vim.api.nvim_create_buf(false, true)
     end
 
-    -- ウィンドウ位置は数値のときだけ採用し、false/未指定は従来の自動配置を使う
-    local row = cfg.window.row
-    if type(row) ~= 'number' then
-        row = vim.opt.lines:get() - 2
+    -- position から anchor / row / col を算出する (不正な値は bottom-left にフォールバック)
+    local position = cfg.window.position
+    local anchor, row, col
+    if position == 'top-left' then
+        anchor, row, col = 'NW', 1, 0
+    elseif position == 'top-right' then
+        anchor, row, col = 'NE', 1, vim.o.columns
+    elseif position == 'bottom-right' then
+        anchor, row, col = 'SE', vim.o.lines - vim.o.cmdheight, vim.o.columns
+    else
+        -- 'bottom-left' と不正値は画面左下に配置する
+        anchor, row, col = 'SW', vim.o.lines - vim.o.cmdheight, 0
     end
-    local col = cfg.window.col
-    if type(col) ~= 'number' then
-        col = 0
+    -- anchor は文字列、row / col は数値のときだけ上書きする
+    if type(cfg.window.anchor) == 'string' then
+        anchor = cfg.window.anchor
+    end
+    if type(cfg.window.row) == 'number' then
+        row = cfg.window.row
+    end
+    if type(cfg.window.col) == 'number' then
+        col = cfg.window.col
     end
 
-    -- エディタ最下行に SW アンカーで配置 (リストは上に伸びる)
     local winid = vim.api.nvim_open_win(bufnr, true, {
         width = width,
         height = height,
@@ -393,7 +406,7 @@ function Picker:_ensure_window(rows)
         border = cfg.window.border,
         style = cfg.window.style,
         relative = cfg.window.relative,
-        anchor = cfg.window.anchor,
+        anchor = anchor,
     })
 
     self.bufnr = bufnr
