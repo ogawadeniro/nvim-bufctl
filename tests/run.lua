@@ -3252,16 +3252,23 @@ suite("picker.lua (右隅配置のプレビュー)", function()
       end
       return { top = 1, right = 1, bottom = 1, left = 1 }
     end
+    if #border == 0 then
+      return t
+    end
+    -- 実装と同じく 8/4/2/1 要素のテーブルを繰り返し展開して扱う
+    local function side_at(index)
+      return border[((index - 1) % #border) + 1]
+    end
     local function visible(side)
       if type(side) == "table" then
         side = side[1]
       end
       return type(side) == "string" and side ~= ""
     end
-    t.top = visible(border[2]) and 1 or 0
-    t.right = visible(border[4]) and 1 or 0
-    t.bottom = visible(border[6]) and 1 or 0
-    t.left = visible(border[8]) and 1 or 0
+    t.top = visible(side_at(2)) and 1 or 0
+    t.right = visible(side_at(4)) and 1 or 0
+    t.bottom = visible(side_at(6)) and 1 or 0
+    t.left = visible(side_at(8)) and 1 or 0
     return t
   end
 
@@ -3570,16 +3577,23 @@ suite("picker.lua (relative=win のプレビュー)", function()
       end
       return { top = 1, right = 1, bottom = 1, left = 1 }
     end
+    if #border == 0 then
+      return t
+    end
+    -- 実装と同じく 8/4/2/1 要素のテーブルを繰り返し展開して扱う
+    local function side_at(index)
+      return border[((index - 1) % #border) + 1]
+    end
     local function visible(side)
       if type(side) == "table" then
         side = side[1]
       end
       return type(side) == "string" and side ~= ""
     end
-    t.top = visible(border[2]) and 1 or 0
-    t.right = visible(border[4]) and 1 or 0
-    t.bottom = visible(border[6]) and 1 or 0
-    t.left = visible(border[8]) and 1 or 0
+    t.top = visible(side_at(2)) and 1 or 0
+    t.right = visible(side_at(4)) and 1 or 0
+    t.bottom = visible(side_at(6)) and 1 or 0
+    t.left = visible(side_at(8)) and 1 or 0
     return t
   end
 
@@ -4494,6 +4508,15 @@ suite("picker.lua (ウィンドウタイトル)", function()
     assert_true(run_buf_map(help_bufnr, "q"), "ヘルプを q で閉じられる")
     assert_eq(vim.api.nvim_get_current_win(), picker_winid, "ヘルプを閉じるとピッカーへ戻る")
 
+    -- ヘルプを閉じて再度開く (作り直す) 経路でもタイトルが付く
+    assert_true(run_buf_map(picker_bufnr, "g?"), "再作成テスト用に g? でヘルプが再度開く")
+    local help_winid2 = picker.help_winid
+    assert_true(help_winid2 ~= nil and vim.api.nvim_win_is_valid(help_winid2),
+      "再作成後のヘルプウィンドウが開く")
+    assert_true(help_winid2 ~= help_winid, "ヘルプウィンドウが作り直される")
+    assert_title(help_winid2, " BufCtl Help ", "再作成後のヘルプ")
+    assert_true(run_buf_map(picker.help_bufnr, "q"), "再作成後のヘルプを q で閉じられる")
+
     -- プレビューを開くとタイトルが設定される
     local target_row
     for i, item in ipairs(picker.items) do
@@ -4633,16 +4656,23 @@ suite("picker.lua (ヘルプ配置計算)", function()
       end
       return { top = 1, right = 1, bottom = 1, left = 1 }
     end
+    if #border == 0 then
+      return t
+    end
+    -- 実装と同じく 8/4/2/1 要素のテーブルを繰り返し展開して扱う
+    local function side_at(index)
+      return border[((index - 1) % #border) + 1]
+    end
     local function visible(side)
       if type(side) == "table" then
         side = side[1]
       end
       return type(side) == "string" and side ~= ""
     end
-    t.top = visible(border[2]) and 1 or 0
-    t.right = visible(border[4]) and 1 or 0
-    t.bottom = visible(border[6]) and 1 or 0
-    t.left = visible(border[8]) and 1 or 0
+    t.top = visible(side_at(2)) and 1 or 0
+    t.right = visible(side_at(4)) and 1 or 0
+    t.bottom = visible(side_at(6)) and 1 or 0
+    t.left = visible(side_at(8)) and 1 or 0
     return t
   end
 
@@ -4822,6 +4852,57 @@ suite("picker.lua (ヘルプ配置計算)", function()
       close_pair(hwin, hbuf)
     end
     close_pair(narrow_win, narrow_buf)
+
+    -- ヘルプ幅が画面幅を超える場合は左端が 0 にクランプされる
+    vim.o.columns = 12
+    vim.o.lines = 24
+    local too_wide_win, too_wide_buf = make_picker_window(3, 0, 4, 4, "rounded", "NW")
+    local too_wide_geo = Picker._help_geometry(too_wide_win, 15, 5)
+    assert_true(too_wide_geo ~= nil, "画面幅より広いヘルプでも配置が計算できる")
+    if too_wide_geo then
+      assert_eq(too_wide_geo.col, 0, "画面幅より広いヘルプは左端が 0 にクランプされる")
+    end
+    close_pair(too_wide_win, too_wide_buf)
+
+    -- row 上書きでピッカーが縦クランプされる場合も実位置に合わせる
+    vim.o.columns = 80
+    vim.o.lines = 24
+    local vclamp_win, vclamp_buf = make_picker_window(20, 2, 12, 15, "rounded", "NW")
+    local vclamp_geo = Picker._help_geometry(vclamp_win, 15, 5)
+    assert_true(vclamp_geo ~= nil, "縦クランプされるピッカーでもヘルプ配置が計算できる")
+    if vclamp_geo then
+      -- avail_bottom=23、ピッカー外枠高さ17なのでピッカー上端は6へクランプされる
+      assert_eq(vclamp_geo.row, 6,
+        "縦クランプされたピッカーの上端に合わせてヘルプが配置される")
+    end
+    close_pair(vclamp_win, vclamp_buf)
+
+    -- 縦に狭い画面で収まる場合と、利用可能な高さより高い場合
+    vim.o.lines = 8
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local short_win, short_buf = make_picker_window(3, 2, 12, 4, "rounded", "NW")
+    local short_geo = Picker._help_geometry(short_win, 15, 5)
+    assert_true(short_geo ~= nil, "縦に狭い画面でもヘルプ配置が計算できる")
+    if short_geo then
+      assert_eq(short_geo.row, 0, "縦に狭い画面でもヘルプが利用可能領域に収まる")
+    end
+    local tall_geo = Picker._help_geometry(short_win, 15, 8)
+    assert_true(tall_geo ~= nil, "利用可能な高さより高いヘルプでも配置が計算できる")
+    if tall_geo then
+      assert_eq(tall_geo.row, 0,
+        "利用可能な高さより高いヘルプは上端を利用可能領域の上端に揃える")
+    end
+    vim.o.lines = 6
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    local tiny_geo = Picker._help_geometry(short_win, 15, 5)
+    assert_true(tiny_geo ~= nil, "さらに狭い画面でもヘルプ配置が計算できる")
+    if tiny_geo then
+      assert_eq(tiny_geo.row, 1,
+        "余白を除いた利用可能領域より高いヘルプは上端を領域の上端に揃える")
+    end
+    close_pair(short_win, short_buf)
   end
 
   local ok, err = pcall(run_tests)
@@ -4900,6 +4981,26 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     return false
   end
 
+  -- nvim_win_get_config の title はチャンク配列なので文字列に結合する
+  local function title_text(winid)
+    local title = vim.api.nvim_win_get_config(winid).title
+    if type(title) == "string" then
+      return title
+    end
+    if type(title) ~= "table" then
+      return ""
+    end
+    local parts = {}
+    for _, chunk in ipairs(title) do
+      if type(chunk) == "string" then
+        parts[#parts + 1] = chunk
+      elseif type(chunk) == "table" and type(chunk[1]) == "string" then
+        parts[#parts + 1] = chunk[1]
+      end
+    end
+    return table.concat(parts)
+  end
+
   local function border_thickness(border)
     local t = { top = 0, right = 0, bottom = 0, left = 0 }
     if type(border) ~= "table" then
@@ -4911,16 +5012,23 @@ suite("picker.lua (ヘルプの隣接配置)", function()
       end
       return { top = 1, right = 1, bottom = 1, left = 1 }
     end
+    if #border == 0 then
+      return t
+    end
+    -- 実装と同じく 8/4/2/1 要素のテーブルを繰り返し展開して扱う
+    local function side_at(index)
+      return border[((index - 1) % #border) + 1]
+    end
     local function visible(side)
       if type(side) == "table" then
         side = side[1]
       end
       return type(side) == "string" and side ~= ""
     end
-    t.top = visible(border[2]) and 1 or 0
-    t.right = visible(border[4]) and 1 or 0
-    t.bottom = visible(border[6]) and 1 or 0
-    t.left = visible(border[8]) and 1 or 0
+    t.top = visible(side_at(2)) and 1 or 0
+    t.right = visible(side_at(4)) and 1 or 0
+    t.bottom = visible(side_at(6)) and 1 or 0
+    t.left = visible(side_at(8)) and 1 or 0
     return t
   end
 
@@ -5094,6 +5202,168 @@ suite("picker.lua (ヘルプの隣接配置)", function()
       picker:close()
     end
 
+    -- ヘルプとプレビューを同時に表示してもタイトルを維持し枠が干渉しない
+    reset_globals()
+    config.setup({ window = { position = "bottom-left", border = "rounded" } })
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local both_picker = Picker.new()
+    both_picker:open()
+    local both_winid = both_picker.winid
+    assert_true(both_winid ~= nil and vim.api.nvim_win_is_valid(both_winid),
+      "同時表示テスト用ピッカーが開く")
+    local both_target_row
+    for i, item in ipairs(both_picker.items) do
+      if item.bufnr == target_buf then
+        both_target_row = i
+      end
+    end
+    assert_true(both_target_row ~= nil, "同時表示テストの対象バッファが一覧に含まれる")
+    if both_target_row then
+      vim.api.nvim_win_set_cursor(both_winid, { both_target_row, 0 })
+    end
+    both_picker:_on_preview()
+    local both_preview_winid = both_picker.preview_winid
+    assert_true(both_preview_winid ~= nil and vim.api.nvim_win_is_valid(both_preview_winid),
+      "同時表示テスト用プレビューが開く")
+    assert_true(run_buf_map(both_picker.bufnr, "g?"), "プレビュー表示中に g? でヘルプが開く")
+    local both_help_winid = both_picker.help_winid
+    assert_true(both_help_winid ~= nil and vim.api.nvim_win_is_valid(both_help_winid),
+      "プレビューと同時にヘルプウィンドウが開く")
+    assert_eq(title_text(both_help_winid), " BufCtl Help ", "同時表示時のヘルプのタイトル")
+    assert_eq(title_text(both_preview_winid), " BufCtl Preview ", "同時表示時のプレビューのタイトル")
+    -- プレビュー再描画後もタイトルを維持し、ピッカー外枠と干渉しない
+    vim.fn.win_gotoid(both_winid)
+    both_picker:_update_preview()
+    assert_eq(title_text(both_help_winid), " BufCtl Help ", "再描画後のヘルプのタイトル")
+    assert_eq(title_text(both_preview_winid), " BufCtl Preview ", "再描画後のプレビューのタイトル")
+    local both_pbox = picker_outer_box(both_winid)
+    local both_hbox = window_outer_box(both_help_winid)
+    local both_vbox = window_outer_box(both_preview_winid)
+    local both_side = expected_side(both_pbox)
+    if both_side == "right" then
+      assert_eq(both_hbox.left, both_pbox.right,
+        "同時表示でもヘルプ外枠がピッカー外枠に隙間なく右隣接する")
+      assert_true(both_hbox.left >= both_pbox.right,
+        "同時表示でもヘルプ外枠がピッカー外枠と重ならない")
+      assert_eq(both_vbox.left, both_pbox.right,
+        "同時表示でもプレビュー外枠がピッカー外枠に隙間なく右隣接する")
+      assert_true(both_vbox.left >= both_pbox.right,
+        "同時表示でもプレビュー外枠がピッカー外枠と重ならない")
+    else
+      assert_eq(both_hbox.right, both_pbox.left,
+        "同時表示でもヘルプ外枠がピッカー外枠に隙間なく左隣接する")
+      assert_true(both_hbox.right <= both_pbox.left,
+        "同時表示でもヘルプ外枠がピッカー外枠と重ならない")
+      assert_eq(both_vbox.right, both_pbox.left,
+        "同時表示でもプレビュー外枠がピッカー外枠に隙間なく左隣接する")
+      assert_true(both_vbox.right <= both_pbox.left,
+        "同時表示でもプレビュー外枠がピッカー外枠と重ならない")
+    end
+    both_picker:close()
+
+    -- バッファ削除でピッカー幅が変わるとヘルプも再配置されタイトルを維持する
+    reset_globals()
+    config.setup({ window = { position = "bottom-left", border = "rounded" } })
+    vim.o.columns = 120
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local long_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(long_buf,
+      "help_refresh_delete_very_long_buffer_name_for_width_test.lua")
+    vim.api.nvim_set_option_value("buflisted", true, { buf = long_buf })
+    local delete_picker = Picker.new()
+    delete_picker:open()
+    local delete_winid = delete_picker.winid
+    assert_true(delete_winid ~= nil and vim.api.nvim_win_is_valid(delete_winid),
+      "削除テスト用ピッカーが開く")
+    assert_true(run_buf_map(delete_picker.bufnr, "g?"), "削除テスト用にヘルプが開く")
+    local delete_help_winid = delete_picker.help_winid
+    assert_true(delete_help_winid ~= nil and vim.api.nvim_win_is_valid(delete_help_winid),
+      "削除テスト用ヘルプが開く")
+    local delete_before_pbox = picker_outer_box(delete_winid)
+    local delete_before_hbox = window_outer_box(delete_help_winid)
+    local long_row
+    for i, item in ipairs(delete_picker.items) do
+      if item.bufnr == long_buf then
+        long_row = i
+      end
+    end
+    assert_true(long_row ~= nil, "削除対象の長い名前バッファが一覧に含まれる")
+    if long_row then
+      -- D はピッカー上で押される想定なので、ヘルプからピッカーへフォーカスを戻す
+      vim.fn.win_gotoid(delete_winid)
+      vim.api.nvim_win_set_cursor(delete_winid, { long_row, 0 })
+      delete_picker:_on_delete()
+      local delete_after_pbox = picker_outer_box(delete_winid)
+      local delete_after_help_winid = delete_picker.help_winid
+      assert_true(delete_after_help_winid ~= nil
+        and vim.api.nvim_win_is_valid(delete_after_help_winid),
+        "削除後もヘルプウィンドウが開いている")
+      local delete_after_hbox = window_outer_box(delete_after_help_winid)
+      assert_true(delete_after_pbox.right < delete_before_pbox.right,
+        "最長行バッファの削除でピッカー幅が縮む")
+      assert_eq(delete_after_hbox.left, delete_after_pbox.right,
+        "削除後もヘルプ外枠が新しいピッカー外枠に隙間なく隣接する")
+      assert_true(delete_after_hbox.left >= delete_after_pbox.right,
+        "削除後もヘルプ外枠がピッカー外枠と重ならない")
+      assert_true(delete_after_hbox.left < delete_before_hbox.left,
+        "ピッカー幅の縮小に合わせてヘルプが再配置される")
+      assert_eq(title_text(delete_after_help_winid), " BufCtl Help ",
+        "削除後の再配置でもヘルプのタイトルが維持される")
+      assert_eq(vim.api.nvim_win_get_config(delete_after_help_winid).title_pos, "left",
+        "削除後の再配置でもヘルプの title_pos が left")
+    end
+    delete_picker:close()
+
+    -- ピッカー再表示で位置が変わってもヘルプが追従しタイトルを維持する
+    reset_globals()
+    config.setup({ window = { position = "bottom-left", border = "rounded" } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local move_picker = Picker.new()
+    move_picker:open()
+    local move_winid = move_picker.winid
+    assert_true(move_winid ~= nil and vim.api.nvim_win_is_valid(move_winid),
+      "再配置テスト用ピッカーが開く")
+    assert_true(run_buf_map(move_picker.bufnr, "g?"), "再配置テスト用にヘルプが開く")
+    local move_help_winid = move_picker.help_winid
+    assert_true(move_help_winid ~= nil and vim.api.nvim_win_is_valid(move_help_winid),
+      "再配置テスト用ヘルプが開く")
+    local move_before_hbox = window_outer_box(move_help_winid)
+    -- ヘルプを開いたまま通常ウィンドウへフォーカスを移し、設定を変えて再表示する
+    vim.fn.win_gotoid(orig_win)
+    config.setup({ window = { position = "top-right", border = "rounded" } })
+    local moved = Picker.new()
+    moved:open()
+    assert_eq(vim.api.nvim_get_current_win(), move_winid,
+      "再表示で既存ピッカーへフォーカスが戻る")
+    assert_true(move_help_winid ~= nil and vim.api.nvim_win_is_valid(move_help_winid),
+      "ピッカー再表示後もヘルプが開いている")
+    local move_pcfg = vim.api.nvim_win_get_config(move_winid)
+    assert_eq(move_pcfg.anchor, "NE", "再表示でピッカーが NE 配置へ更新される")
+    local move_after_pbox = picker_outer_box(move_winid)
+    local move_after_hbox = window_outer_box(move_help_winid)
+    local move_side = expected_side(move_after_pbox)
+    if move_side == "right" then
+      assert_eq(move_after_hbox.left, move_after_pbox.right,
+        "再表示後もヘルプ外枠が新しいピッカー外枠に隙間なく隣接する")
+    else
+      assert_eq(move_after_hbox.right, move_after_pbox.left,
+        "再表示後もヘルプ外枠が新しいピッカー外枠に隙間なく隣接する")
+    end
+    assert_eq(move_after_hbox.top, move_after_pbox.top,
+      "再表示後のヘルプ外枠の上端がピッカー外枠の上端に揃う")
+    assert_true(move_after_hbox.left ~= move_before_hbox.left
+      or move_after_hbox.top ~= move_before_hbox.top,
+      "再表示でヘルプが新しいピッカー位置へ再配置される")
+    assert_eq(title_text(move_help_winid), " BufCtl Help ",
+      "再表示後もヘルプのタイトルが維持される")
+    moved:close()
+
     -- relative=win でも実際の位置から計算され枠が干渉しない
     reset_globals()
     config.setup({ window = { relative = "win", position = "top-left", border = "rounded" } })
@@ -5113,6 +5383,24 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     assert_true(rel_pbox.left > 0, "relative=win のピッカーが左端以外に位置する")
     check_help_placement("relative=win", rel_picker, rel_winid, "NW")
     rel_picker:close()
+
+    -- laststatus=1 で通常ウィンドウが複数ある場合もステータスライン分を考慮する
+    reset_globals()
+    config.setup({ window = { position = "bottom-left", border = "rounded" } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 1
+    if #vim.api.nvim_tabpage_list_wins(0) < 2 then
+      vim.cmd("vsplit")
+    end
+    local ls_picker = Picker.new()
+    ls_picker:open()
+    local ls_winid = ls_picker.winid
+    assert_true(ls_winid ~= nil and vim.api.nvim_win_is_valid(ls_winid),
+      "laststatus=1 テスト用ピッカーが開く")
+    check_help_placement("laststatus=1 複数ウィンドウ", ls_picker, ls_winid, "SW")
+    ls_picker:close()
   end
 
   local ok, err = pcall(run_tests)
@@ -5174,8 +5462,20 @@ suite("doc/bufctl.txt", function()
     "プレビューウィンドウのタイトルが記載されている")
   assert_true(content:find("left-aligned title", 1, true) ~= nil,
     "各ウィンドウのタイトルが左寄せで表示されることが記載されている")
+  assert_true(content:find("\" BufCtl \"", 1, true) ~= nil,
+    "タイトルに前後スペースが入ることが記載されている")
+  assert_true(content:find("\" BufCtl Help \"", 1, true) ~= nil,
+    "ヘルプのタイトルに前後スペースが入ることが記載されている")
+  assert_true(content:find("\" BufCtl Preview \"", 1, true) ~= nil,
+    "プレビューのタイトルに前後スペースが入ることが記載されている")
   assert_true(content:find("help (default `g?`) shows the currently configured keymaps in a\nfloating window next to the picker", 1, true) ~= nil,
     "ヘルプがピッカーの隣に表示されることが記載されている")
+  assert_true(content:find("fits on the other side", 1, true) ~= nil,
+    "逆側へ配置する挙動が記載されている")
+  assert_true(content:find("taller than the available area", 1, true) ~= nil,
+    "利用可能な高さより高い場合の挙動が記載されている")
+  assert_true(content:find("exceeds the screen width", 1, true) ~= nil,
+    "画面幅より広い場合の挙動が記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
 end)
 
