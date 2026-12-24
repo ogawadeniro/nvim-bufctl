@@ -697,8 +697,22 @@ function Picker:_setup_preview_keymaps()
         return
     end
     local cfg = config.get()
+    local registered = { cfg.keymaps.preview, cfg.keymaps.preview_focus }
     -- 前回プラグインが登録したキーだけを削除し、ftplugin などのバッファローカルマップは残す
     local old_ok, old_lhs_list = pcall(vim.api.nvim_buf_get_var, buf, 'bufctl_preview_keymaps')
+    -- 保存済み lhs が新設定と同じなら削除・再登録をスキップする
+    if old_ok and type(old_lhs_list) == 'table' and #old_lhs_list == #registered then
+        local same = true
+        for i, lhs in ipairs(registered) do
+            if old_lhs_list[i] ~= lhs then
+                same = false
+                break
+            end
+        end
+        if same then
+            return
+        end
+    end
     if old_ok and type(old_lhs_list) == 'table' then
         for _, lhs in ipairs(old_lhs_list) do
             pcall(vim.api.nvim_buf_del_keymap, buf, 'n', lhs)
@@ -713,7 +727,6 @@ function Picker:_setup_preview_keymaps()
         callback = function() self:_on_preview_focus() end,
     })
     -- 次回の再設定で削除できるよう、今回登録した lhs をバッファ側に保存する
-    local registered = { cfg.keymaps.preview, cfg.keymaps.preview_focus }
     vim.api.nvim_buf_set_var(buf, 'bufctl_preview_keymaps', registered)
 end
 
