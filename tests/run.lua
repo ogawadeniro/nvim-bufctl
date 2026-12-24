@@ -951,6 +951,9 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
+  local orig_laststatus = vim.o.laststatus
+  local orig_showtabline = vim.o.showtabline
+  local orig_tab = vim.api.nvim_get_current_tabpage()
   local orig_win = vim.api.nvim_get_current_win()
   -- テストで増えたウィンドウを後始末するため、開始時のウィンドウを記録する
   local orig_wins = {}
@@ -960,6 +963,9 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
   vim.g.bufctl_orig_guicursor = nil
+  -- 基本の端密着を検証するため、タブライン・ステータスラインを非表示にする
+  vim.o.laststatus = 0
+  vim.o.showtabline = 0
 
   local function open_once()
     vim.g.bufctl_bufnr = nil
@@ -1094,12 +1100,131 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     assert_eq(fallback.col, 0, "数値以外の col は自動配置にフォールバックする")
   end
 
+  -- ステータスライン表示時は bottom 系の row がその分内側にずれる
+  vim.o.laststatus = 2
+  config.setup({ window = { position = "bottom-left" } })
+  local sl_bl = open_once()
+  assert_true(sl_bl ~= nil, "laststatus=2 の bottom-left でピッカーが開く")
+  if sl_bl then
+    assert_eq(sl_bl.row, vim.o.lines - vim.o.cmdheight - 1,
+      "laststatus=2 では bottom-left の row がステータスライン分内側になる")
+  end
+  config.setup({ window = { position = "bottom-right" } })
+  local sl_br = open_once()
+  assert_true(sl_br ~= nil, "laststatus=2 の bottom-right でピッカーが開く")
+  if sl_br then
+    assert_eq(sl_br.row, vim.o.lines - vim.o.cmdheight - 1,
+      "laststatus=2 では bottom-right の row がステータスライン分内側になる")
+  end
+
+  -- laststatus=0 ではステータスラインなし扱いで画面端に密着する
+  vim.o.laststatus = 0
+  config.setup({ window = { position = "bottom-left" } })
+  local no_sl = open_once()
+  assert_true(no_sl ~= nil, "laststatus=0 の bottom-left でピッカーが開く")
+  if no_sl then
+    assert_eq(no_sl.row, vim.o.lines - vim.o.cmdheight,
+      "laststatus=0 では bottom-left の row が画面端に密着する")
+  end
+
+  -- laststatus=1 では通常ウィンドウが1枚ならなし、2枚ならステータスラインあり扱い
+  vim.o.laststatus = 1
+  config.setup({ window = { position = "bottom-left" } })
+  local ls1_single = open_once()
+  assert_true(ls1_single ~= nil, "laststatus=1 (1ウィンドウ) でピッカーが開く")
+  if ls1_single then
+    assert_eq(ls1_single.row, vim.o.lines - vim.o.cmdheight,
+      "laststatus=1 で通常ウィンドウ1枚ならステータスラインなし扱い")
+  end
+
+  vim.cmd("split")
+  local split_win = vim.api.nvim_get_current_win()
+  local ls1_split = open_once()
+  assert_true(ls1_split ~= nil, "laststatus=1 (2ウィンドウ) でピッカーが開く")
+  if ls1_split then
+    assert_eq(ls1_split.row, vim.o.lines - vim.o.cmdheight - 1,
+      "laststatus=1 で通常ウィンドウ2枚ならステータスラインあり扱い")
+  end
+  if vim.api.nvim_win_is_valid(split_win) then
+    vim.api.nvim_win_close(split_win, true)
+  end
+
+  -- タブライン表示時は top 系の row がその分内側にずれる
+  vim.o.laststatus = 0
+  vim.o.showtabline = 0
+  config.setup({ window = { position = "top-left" } })
+  local tl_none = open_once()
+  assert_true(tl_none ~= nil, "showtabline=0 の top-left でピッカーが開く")
+  if tl_none then
+    assert_eq(tl_none.row, 0, "showtabline=0 では top-left の row が 0 になる")
+  end
+  config.setup({ window = { position = "top-right" } })
+  local tr_none = open_once()
+  assert_true(tr_none ~= nil, "showtabline=0 の top-right でピッカーが開く")
+  if tr_none then
+    assert_eq(tr_none.row, 0, "showtabline=0 では top-right の row が 0 になる")
+  end
+
+  -- showtabline=2 はタブ1枚でもタブラインあり扱い
+  vim.o.showtabline = 2
+  config.setup({ window = { position = "top-left" } })
+  local tl_always = open_once()
+  assert_true(tl_always ~= nil, "showtabline=2 の top-left でピッカーが開く")
+  if tl_always then
+    assert_eq(tl_always.row, 1, "showtabline=2 では top-left の row が 1 になる")
+  end
+  config.setup({ window = { position = "top-right" } })
+  local tr_always = open_once()
+  assert_true(tr_always ~= nil, "showtabline=2 の top-right でピッカーが開く")
+  if tr_always then
+    assert_eq(tr_always.row, 1, "showtabline=2 では top-right の row が 1 になる")
+  end
+
+  -- showtabline=1 はタブ1枚ならなし、2枚でタブラインあり扱い
+  vim.o.showtabline = 1
+  config.setup({ window = { position = "top-left" } })
+  local tl_single = open_once()
+  assert_true(tl_single ~= nil, "showtabline=1 (1タブ) の top-left でピッカーが開く")
+  if tl_single then
+    assert_eq(tl_single.row, 0, "showtabline=1 でタブ1枚なら top-left の row は 0")
+  end
+
+  vim.cmd("tabnew")
+  local extra_tab = vim.api.nvim_get_current_tabpage()
+  local tl_two = open_once()
+  assert_true(tl_two ~= nil, "showtabline=1 (2タブ) の top-left でピッカーが開く")
+  if tl_two then
+    assert_eq(tl_two.row, 1, "showtabline=1 でタブ2枚なら top-left の row は 1")
+  end
+  if extra_tab ~= orig_tab and vim.api.nvim_tabpage_is_valid(extra_tab) then
+    vim.cmd("tabclose!")
+  end
+  vim.api.nvim_set_current_tabpage(orig_tab)
+
+  -- 数値の window.row はマージン計算より優先される
+  vim.o.showtabline = 2
+  vim.o.laststatus = 2
+  config.setup({ window = { position = "top-left", row = 5 } })
+  local top_row_override = open_once()
+  assert_true(top_row_override ~= nil, "row 指定の top-left でピッカーが開く")
+  if top_row_override then
+    assert_eq(top_row_override.row, 5, "top-left でも数値 row がマージンより優先される")
+  end
+  config.setup({ window = { position = "bottom-left", row = 5 } })
+  local bottom_row_override = open_once()
+  assert_true(bottom_row_override ~= nil, "row 指定の bottom-left でピッカーが開く")
+  if bottom_row_override then
+    assert_eq(bottom_row_override.row, 5, "bottom-left でも数値 row がマージンより優先される")
+  end
+
   -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
   for _, w in ipairs(vim.api.nvim_list_wins()) do
     if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
       vim.api.nvim_win_close(w, true)
     end
   end
+  vim.o.laststatus = orig_laststatus
+  vim.o.showtabline = orig_showtabline
   config.setup({ window = { row = false, col = false, anchor = false, position = "bottom-left" } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
