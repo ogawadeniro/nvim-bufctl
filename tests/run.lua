@@ -99,8 +99,18 @@ suite("config.lua", function()
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
   assert_eq(merged.window.anchor, "SW", "上書きしていない window 項目はデフォルトのまま")
 
-  -- 他のテスト用にデフォルトに戻す
-  config.setup({ icons = { dir = "󰉋" }, window = { border = "rounded" } })
+  -- setup() の再呼び出しでは前回の上書きを引き継がない
+  config.setup({ window = { anchor = "NW" } })
+  local re_setup = config.get()
+  assert_eq(re_setup.icons.dir, "󰉋", "再呼び出しで前回の icons.dir 上書きが消える")
+  assert_eq(re_setup.window.border, "rounded", "再呼び出しで前回の window.border 上書きが消える")
+  assert_eq(re_setup.window.anchor, "NW", "再呼び出しの今回指定は反映される")
+
+  -- setup({}) で全デフォルトに戻る
+  config.setup({})
+  local reset = config.get()
+  assert_eq(reset.window.anchor, "SW", "setup({}) で window.anchor がデフォルトに戻る")
+  assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
 end)
 
 ----------------------------------------------------------------------

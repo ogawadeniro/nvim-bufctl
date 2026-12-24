@@ -83,6 +83,8 @@ require('bufctl').setup({
 
 All fields shown above are the defaults — omit any key to keep the default.
 
+Calling `setup()` again rebuilds the configuration from the defaults merged with the options of that call, so overrides from a previous `setup()` are not carried over. Calling `setup({})` resets everything to the defaults.
+
 When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
 Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. `dir`, `term`, `file`, and `current` are followed by a space, while `modified` is preceded by a space, so trailing spaces on the former or a leading space on `modified` in custom icons would double the spacing.

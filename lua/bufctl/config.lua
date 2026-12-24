@@ -42,8 +42,9 @@ local defaults = {
 
 local state = vim.deepcopy(defaults)
 
+-- 毎回デフォルトの deepcopy からマージする (再呼び出しで前回の指定を引き継がない)
 function M.setup(opts)
-    state = vim.tbl_deep_extend('force', state, opts or {})
+    state = vim.tbl_deep_extend('force', vim.deepcopy(defaults), opts or {})
 end
 
 function M.get()
