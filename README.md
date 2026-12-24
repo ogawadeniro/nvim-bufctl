@@ -73,11 +73,13 @@ require('bufctl').setup({
     relative  = 'editor',
     anchor    = 'SW',
     max_width = 80, -- Max display width in cells; longer rows end with '…'.
-    row       = nil, -- Window row; nil uses the automatic bottom placement.
-    col       = nil, -- Window column; nil uses 0.
+    row       = false, -- Window row; false uses the automatic placement.
+    col       = false, -- Window column; false uses the automatic placement.
   },
 })
 ```
+
+`row` / `col` are relative to `anchor` (default `'SW'`): with `SW`, `row` is the window's bottom edge and `col` its left edge. To place the picker at the top-left instead, set `anchor = 'NW'` with e.g. `row = 1, col = 1`. Passing `row = false` / `col = false` returns to the automatic placement (`row = lines - 2`, `col = 0`).
 
 All fields shown above are the defaults — omit any key to keep the default.
 

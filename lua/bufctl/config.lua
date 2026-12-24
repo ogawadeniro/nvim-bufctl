@@ -20,9 +20,9 @@ local defaults = {
         anchor = 'SW',
         -- 表示内容の最大幅 (表示セル数)。超える行は末尾を '…' で省略する
         max_width = 80,
-        -- ウィンドウ位置 (未指定なら最下行・左端の自動配置)
-        row = nil,
-        col = nil,
+        -- ウィンドウ位置 (anchor 基準)。false なら従来の自動配置
+        row = false,
+        col = false,
     },
     -- ピッカー内で使うキーマップ
     keymaps = {

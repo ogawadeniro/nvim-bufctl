@@ -192,7 +192,7 @@ function Picker:_ensure_window(rows)
         bufnr = vim.api.nvim_create_buf(false, true)
     end
 
-    -- ウィンドウ位置は設定が数値ならそれを、未指定なら従来の自動配置を使う
+    -- ウィンドウ位置は数値のときだけ採用し、false/未指定は従来の自動配置を使う
     local row = cfg.window.row
     if type(row) ~= 'number' then
         row = vim.opt.lines:get() - 2
