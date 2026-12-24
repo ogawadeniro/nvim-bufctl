@@ -140,7 +140,7 @@ Calling `setup()` again rebuilds the configuration from the defaults merged with
 
 When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
-Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. `dir`, `term`, `file`, and `current` are followed by a space, while `modified` is preceded by a space, so trailing spaces on the former or a leading space on `modified` in custom icons would double the spacing.
+Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. `dir`, `term`, and `file` are followed by a space, while `modified` is placed after the buffer name and preceded by a space. Non-current rows start with a single space so the buffer icon aligns with the current row, which starts with `current` and no trailing space. Trailing spaces on any icon or leading spaces on `modified` add extra spacing.
 
 You can also open the picker programmatically or via a command:
 

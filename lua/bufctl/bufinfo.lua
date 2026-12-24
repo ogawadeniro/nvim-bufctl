@@ -142,8 +142,10 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        local prefix = is_current and (ico.current .. " ") or "  "
-        -- 変更アイコンの前には区切りスペースを付与する
+        -- 未カレント行は先頭に半角スペース1つ、カレント行は current アイコンのみを付ける
+        -- (current の後ろにスペースを入れないことで両者のアイコン位置が揃う)
+        local prefix = is_current and ico.current or " "
+        -- 変更アイコンはバッファ名の末尾に置き、前に区切りスペースを付与する
         local suffix = is_modified and (" " .. ico.modified) or ""
 
         -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
@@ -152,6 +154,7 @@ function M.collect(pre_winid)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
         local icon_start = #prefix
+        local icon_end = icon_start + #icon
         local name_start = icon_start + #icon + 1
         local name_end = name_start + #display_name
 
@@ -165,6 +168,7 @@ function M.collect(pre_winid)
             icon = icon,
             icon_hl = icon_hl,
             icon_start = icon_start,
+            icon_end = icon_end,
             name_start = name_start,
             name_end = name_end,
         })

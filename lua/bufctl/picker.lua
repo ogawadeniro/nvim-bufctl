@@ -460,7 +460,8 @@ function Picker:_layout()
         if name_end < name_start then
             name_end = name_start
         end
-        local icon_end = math.min(item.name_start - 1, limit)
+        -- アイコン末尾は item.icon_end を使い、modified 部分をハイライトに含めない
+        local icon_end = math.min(item.icon_end or (icon_start + #item.icon), limit)
         if icon_end < icon_start then
             icon_end = icon_start
         end
