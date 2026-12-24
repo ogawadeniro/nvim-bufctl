@@ -312,6 +312,10 @@ end
 function Picker:_setup_keymaps()
     local cfg = config.get()
     local buf = self.bufnr
+    -- 前回の設定で登録したキーが残らないよう、ピッカーバッファのノーマルマップを削除してから登録する
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, 'n')) do
+        vim.api.nvim_buf_del_keymap(buf, 'n', map.lhs)
+    end
     vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.select, "", {
         noremap = true,
         callback = function() self:_on_enter() end,
