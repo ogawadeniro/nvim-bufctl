@@ -12,6 +12,8 @@ local defaults = {
         term = "",
         file = "",
         current = "▶",
+        -- modified は互換性のため残しているが表示には使わない
+        -- (変更ありバッファは名前の文字色 highlights.modified で示す)
         modified = "",
     },
     -- フロートウィンドウの設定 (nvim_open_win に渡す)

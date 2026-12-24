@@ -464,7 +464,7 @@ function Picker:_layout()
         if name_end < name_start then
             name_end = name_start
         end
-        -- アイコン末尾は item.icon_end を使い、modified 部分をハイライトに含めない
+        -- アイコン末尾は item.icon_end を使い、後続の区切りスペースを含めない
         local icon_end = math.min(item.icon_end or (icon_start + #item.icon), limit)
         if icon_end < icon_start then
             icon_end = icon_start
@@ -808,9 +808,18 @@ function Picker:_render(rows)
 
     for i, row in ipairs(rows) do
         local item = self.items[i]
-        local name_hl = item.is_term and 'BufCtlTermName' or 'Normal'
+        -- 名前の文字色: 変更ありは黄色、変更なしの端末は緑、その他は通常色
+        -- (No Name の matchadd より priority 100 が高いため、変更あり No Name も黄色になる)
+        local name_hl
+        if item.is_modified then
+            name_hl = 'BufCtlModified'
+        elseif item.is_term then
+            name_hl = 'BufCtlTermName'
+        else
+            name_hl = 'Normal'
+        end
 
-        -- ファイル名部分のハイライト (端末は緑色)
+        -- ファイル名部分のハイライト (変更ありは黄色、端末は緑色)
         vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, row.name_start, {
             end_col = row.name_end,
             hl_group = name_hl,
@@ -832,7 +841,7 @@ function Picker:_apply_highlights()
     vim.fn.clearmatches(self.winid)
     -- 無名バッファのみ着色 (名前なし行の見た目を分かりやすくする)
     vim.fn.matchadd('BufCtlNoFile', '\\vNo Name$', 11, 5)
-    -- カレント行と変更あり行のアイコンは設定値に追従させる
+    -- カレント行のアイコンは設定値に追従させる (modified は名前の文字色なので matchadd しない)
     -- 空文字列だと空パターンが全行にマッチするため、その場合は登録しない
     local icons = config.get().icons
     if icons.current and icons.current ~= '' then
@@ -840,13 +849,9 @@ function Picker:_apply_highlights()
         local pattern = '^\\V' .. vim.fn.escape(icons.current, '\\')
         vim.fn.matchadd('BufCtlIndicator', pattern, 10, 7)
     end
-    if icons.modified and icons.modified ~= '' then
-        local pattern = '\\V' .. vim.fn.escape(icons.modified, '\\')
-        vim.fn.matchadd('BufCtlModified', pattern, 10, 8)
-    end
 
     local hl = config.get().highlights
-    -- デフォルトリンクと各ハイライトグループを定義 (見た目は従来どおり)
+    -- デフォルトリンクと各ハイライトグループを定義 (BufCtlModified は名前の文字色)
     vim.api.nvim_set_hl(0, 'BufCtlNoFile', { link = hl.nofile.link, default = true })
     vim.api.nvim_set_hl(0, 'BufCtlIndicator', { fg = hl.indicator.fg, bold = hl.indicator.bold and true or false })
     vim.api.nvim_set_hl(0, 'BufCtlModified', { fg = hl.modified.fg })

@@ -142,11 +142,12 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        -- 先頭2列を固定スロットにする
+        -- 先頭2セルを固定スロットにする
         -- 1列目: カレント行は current アイコン、未カレント行は半角スペース
-        -- 2列目: 編集済み行は modified アイコン、未編集行は半角スペース
-        -- 各スロットを1セルに固定することで、直後のファイルタイプアイコンの列が常に揃う
-        local prefix = (is_current and ico.current or " ") .. (is_modified and ico.modified or " ")
+        -- 2列目: 区切り用の半角スペース (常に1セル固定)
+        -- 固定2セルにすることで、直後のファイルタイプアイコンの列が常に揃う
+        -- 変更ありバッファはアイコンではなく名前の文字色で示す (picker 側で着色)
+        local prefix = (is_current and ico.current or " ") .. " "
 
         -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
         local text = prefix .. icon .. " " .. display_name
@@ -155,7 +156,7 @@ function M.collect(pre_winid)
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
         local icon_start = #prefix
         local icon_end = icon_start + #icon
-        local name_start = icon_start + #icon + 1
+        local name_start = icon_end + 1
         local name_end = name_start + #display_name
 
         table.insert(items, {
