@@ -66,8 +66,31 @@ local defaults = {
 local state = vim.deepcopy(defaults)
 
 -- 毎回デフォルトの deepcopy からマージする (再呼び出しで前回の指定を引き継がない)
+-- highlights の各グループに link が指定された場合は、デフォルトの属性と混ぜずに
+-- その指定だけで置き換える (link と既定の色属性が混在して link が無視されるのを防ぐ)
 function M.setup(opts)
-    state = vim.tbl_deep_extend('force', vim.deepcopy(defaults), opts or {})
+    local merged = vim.deepcopy(defaults)
+    if type(opts) ~= 'table' then
+        state = merged
+        return
+    end
+    local rest = vim.deepcopy(opts)
+    local link_groups = {}
+    if type(rest.highlights) == 'table' then
+        for key, spec in pairs(rest.highlights) do
+            if type(spec) == 'table' and spec.link ~= nil then
+                link_groups[key] = spec
+                rest.highlights[key] = nil
+            end
+        end
+    end
+    merged = vim.tbl_deep_extend('force', merged, rest)
+    if type(merged.highlights) == 'table' then
+        for key, spec in pairs(link_groups) do
+            merged.highlights[key] = spec
+        end
+    end
+    state = merged
 end
 
 function M.get()

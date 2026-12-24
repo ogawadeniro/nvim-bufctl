@@ -790,11 +790,39 @@ function Picker:_ensure_window(rows, skip_toggle)
 end
 
 -- 複数のハイライト定義テーブルを nil / 非テーブルを無視して順に上書きマージする
+-- link 指定を含むハイライト設定を、nvim_set_hl に渡せる属性テーブルへ解決する
+-- link 先の属性を取得できれば展開し、link 以外の指定で上書きする
+-- 解決できない場合は従来どおり link を残す (link のみの指定として扱う)
+local function resolve_hl_spec(part)
+    if type(part.link) ~= 'string' then
+        return part
+    end
+    local ok, linked = pcall(vim.api.nvim_get_hl, 0, { name = part.link, link = false })
+    if not ok or type(linked) ~= 'table' then
+        return part
+    end
+    -- link 先の属性をベースにし、nvim_set_hl が受け付けないキーを除く
+    local resolved = {}
+    for k, v in pairs(linked) do
+        if k ~= 'default' and k ~= 'link' then
+            resolved[k] = v
+        end
+    end
+    -- 呼び出し側で指定した属性 (link 以外) を上書きする
+    for k, v in pairs(part) do
+        if k ~= 'link' then
+            resolved[k] = v
+        end
+    end
+    return resolved
+end
+
+-- 複数のハイライト設定をマージする (nil や非テーブルは無視し false 等でも落ちない)
 local function merge_hl_specs(...)
     local spec = {}
     for _, part in ipairs({ ... }) do
         if type(part) == 'table' then
-            spec = vim.tbl_extend('force', spec, part)
+            spec = vim.tbl_extend('force', spec, resolve_hl_spec(part))
         end
     end
     return spec
