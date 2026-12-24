@@ -62,11 +62,9 @@ defaults:
 require('bufctl').setup({
   notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
   icons = {
-    dir      = "󰉋",
-    term     = "",
-    file     = "",
-    current  = "▶", -- Accepted for compatibility; not used for rendering.
-    modified = "", -- Accepted for compatibility; not used for rendering.
+    no_name = "󱪟", -- Icon for No Name (unnamed) buffers.
+    term    = "",
+    file    = "",
   },
   keymaps = {
     open   = '<leader>b',
@@ -91,11 +89,10 @@ require('bufctl').setup({
     col       = false, -- Override the window column (number); false uses the position.
   },
   highlights = {
-    current   = { underline = true }, -- Underline the current buffer name.
-    modified  = { bold = true }, -- Bold the name of modified buffers.
-    term      = { fg = '#a6e3a1' }, -- Green name for terminal buffers.
-    nofile    = { fg = '#6c7086' }, -- Muted color for No Name buffers.
-    indicator = { fg = '#89b4fa', bold = true }, -- Accepted for compatibility; unused.
+    current  = { underline = true }, -- Underline the current buffer name.
+    modified = { bold = true }, -- Bold the name of modified buffers.
+    term     = { fg = '#a6e3a1' }, -- Green name for terminal buffers.
+    nofile   = { fg = '#6c7086' }, -- Muted color for No Name buffers.
   },
 })
 ```
@@ -144,9 +141,10 @@ When multiple open buffers share the same file name, the picker shows them with 
 Icon strings should not contain leading or trailing spaces; the plugin adds
 the spacing when rendering rows. Each row has a one-space left padding and a
 one-space right padding. After the left padding comes the buffer icon
-(`dir`, `term`, or `file`), followed by a single space and the buffer
-name, so the file-type icon column lines up on every row. `dir` is used for
-`No Name` buffers. Leading or trailing spaces on any icon add extra spacing.
+(`no_name`, `term`, or `file`), followed by a single space and the buffer
+name, so the file-type icon column lines up on every row. `no_name` is used
+for `No Name` buffers. Leading or trailing spaces on any icon add extra
+
 
 Buffer state is shown by styling the buffer name rather than by an extra
 icon or leading slot:
@@ -162,9 +160,7 @@ base, and current (underline) and modified (bold) attributes are added on
 top. For example, a current modified buffer has an underlined bold name,
 and a modified terminal buffer has a green bold name. Configure them with
 `highlights.current`, `highlights.modified`, `highlights.term`, and
-`highlights.nofile`. `icons.current`, `icons.modified`, and
-`highlights.indicator` are still accepted for compatibility but are not
-used for rendering.
+`highlights.nofile`.
 
 Highlight groups may use `link` (for example, `nofile = { link = 'Comment' }`).
 The linked attributes are resolved and merged with the current and modified
