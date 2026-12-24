@@ -60,7 +60,7 @@ defaults:
 
 ```lua
 require('bufctl').setup({
-  notifications = true, -- Set to false to suppress vim.notify notifications.
+  notifications = true, -- Set to false to suppress INFO notifications only (WARN/ERROR are always shown).
   icons = {
     dir     = "󰉋",
     term    = "",
@@ -134,7 +134,7 @@ non-numeric value) keeps the placement derived from `position`. When overriding
 
 All fields shown above are the defaults — omit any key to keep the default.
 
-`notifications` controls `vim.notify` messages from the picker; setting `notifications = false` suppresses them. The default is `true`.
+`notifications` controls `vim.notify` messages from the picker; setting `notifications = false` suppresses INFO notifications only, while WARN and ERROR notifications are always shown regardless of this setting. The default is `true`.
 
 Calling `setup()` again rebuilds the configuration from the defaults merged with the options of that call, so overrides from a previous `setup()` are not carried over. Calling `setup({})` resets everything to the defaults.
 
