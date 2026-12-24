@@ -142,14 +142,14 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        -- 未カレント行は先頭に半角スペース1つ、カレント行は current アイコンのみを付ける
-        -- (current の後ろにスペースを入れないことで両者のアイコン位置が揃う)
-        local prefix = is_current and ico.current or " "
-        -- 変更アイコンはバッファ名の末尾に置き、前に区切りスペースを付与する
-        local suffix = is_modified and (" " .. ico.modified) or ""
+        -- 先頭2列を固定スロットにする
+        -- 1列目: カレント行は current アイコン、未カレント行は半角スペース
+        -- 2列目: 編集済み行は modified アイコン、未編集行は半角スペース
+        -- 各スロットを1セルに固定することで、直後のファイルタイプアイコンの列が常に揃う
+        local prefix = (is_current and ico.current or " ") .. (is_modified and ico.modified or " ")
 
         -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
-        local text = prefix .. icon .. " " .. display_name .. suffix
+        local text = prefix .. icon .. " " .. display_name
         longest = math.max(longest, #text)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
