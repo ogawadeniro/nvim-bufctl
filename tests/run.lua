@@ -3,12 +3,15 @@
 -- 終了コード: 0=成功, 1=失敗
 
 -- スクリプトの位置からリポジトリルートを求める（どのディレクトリから実行しても動くように）
-local script_path = debug.getinfo(1, "S").source:sub(2)
+local source = debug.getinfo(1, "S").source
+-- debug.getinfo の source は "@パス" 形式なので、@ が付いている場合のみ削る
+local script_path = source:sub(1, 1) == "@" and source:sub(2) or source
 local repo_root = vim.fn.fnamemodify(script_path, ":p:h:h")
 -- --clean では runtimepath にリポジトリが入らないため明示的に追加する
 vim.opt.runtimepath:prepend(repo_root)
--- plugin/ 配下（plugin/bufctl.lua）を明示的にロードする
-vim.cmd("runtime! plugin/**/*.lua")
+-- 自リポジトリの plugin/bufctl.lua のみをロードする（他プラグインには影響させない）
+-- 読み込み失敗をテスト結果として報告するため pcall で捕捉する
+local plugin_ok, plugin_err = pcall(dofile, repo_root .. "/plugin/bufctl.lua")
 
 local failed = 0
 local passed = 0
@@ -51,6 +54,13 @@ local function suite(name, fn)
     io.stderr:write(string.format("  ✗ SUITE ERROR: %s\n", err))
   end
 end
+
+----------------------------------------------------------------------
+-- プラグインスクリプトのロード
+----------------------------------------------------------------------
+suite("plugin/bufctl.lua", function()
+  assert_true(plugin_ok, "plugin/bufctl.lua をエラーなくロードできる" .. (plugin_ok and "" or (": " .. vim.inspect(plugin_err))))
+end)
 
 ----------------------------------------------------------------------
 -- モジュール読み込み
