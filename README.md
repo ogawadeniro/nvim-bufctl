@@ -70,8 +70,9 @@ require('bufctl').setup({
   window = {
     border  = 'rounded',
     style   = 'minimal',
-    relative = 'editor',
-    anchor  = 'SW',
+    relative  = 'editor',
+    anchor    = 'SW',
+    max_width = 80, -- Max display width in cells; longer rows end with '…'.
   },
 })
 ```

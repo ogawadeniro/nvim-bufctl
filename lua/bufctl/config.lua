@@ -18,6 +18,8 @@ local defaults = {
         style = 'minimal',
         relative = 'editor',
         anchor = 'SW',
+        -- 表示内容の最大幅 (表示セル数)。超える行は末尾を '…' で省略する
+        max_width = 80,
     },
     -- ピッカー内で使うキーマップ
     keymaps = {

@@ -11,6 +11,32 @@ Picker.__index = Picker
 local ICON_NS = vim.api.nvim_create_namespace("bufctl_icons")
 local augroup = vim.api.nvim_create_augroup('bufctl', {})
 
+-- 表示幅 (セル数) を超える行を '…' で末尾省略する
+-- @return string, boolean: 省略後の文字列と省略したかどうか
+local function truncate_to_width(text, max_width)
+    if max_width <= 0 then
+        return "", true
+    end
+    if vim.fn.strdisplaywidth(text) <= max_width then
+        return text, false
+    end
+    -- 省略記号 '…' の分 (1セル) を残して文字単位で切り詰める
+    local limit = max_width - 1
+    local result = ""
+    local width = 0
+    local count = vim.fn.strchars(text)
+    for i = 0, count - 1 do
+        local ch = vim.fn.strcharpart(text, i, 1)
+        local w = vim.fn.strdisplaywidth(ch)
+        if width + w > limit then
+            break
+        end
+        result = result .. ch
+        width = width + w
+    end
+    return result .. "…", true
+end
+
 function Picker.new()
     local self = setmetatable({}, Picker)
     -- 前回のピッカー情報をグローバルから引き継ぐ (再表示時に再利用)
@@ -35,6 +61,45 @@ function Picker:_selected_item()
         self:_notify("Buffer info not found", vim.log.levels.WARN)
     end
     return item
+end
+
+-- 省略と extmark 位置調整を適用した描画行一覧を返す
+function Picker:_layout()
+    local max_width = config.get().window.max_width or 80
+    local rows = {}
+    for _, item in ipairs(self.items) do
+        local line = truncate_to_width(item.text, max_width)
+        local len = #line
+        -- 省略で行が短くなった場合に備え、位置を描画行内にクランプする
+        local icon_start = math.min(item.icon_start, len)
+        local name_start = math.min(item.name_start, len)
+        local name_end = math.min(item.name_end, len)
+        if name_end < name_start then
+            name_end = name_start
+        end
+        local icon_end = math.min(item.name_start - 1, len)
+        if icon_end < icon_start then
+            icon_end = icon_start
+        end
+        table.insert(rows, {
+            text = line,
+            icon_start = icon_start,
+            icon_end = icon_end,
+            name_start = name_start,
+            name_end = name_end,
+        })
+    end
+    return rows
+end
+
+-- 描画後の最大表示幅からウィンドウ幅 (表示幅 + 余白2) を求める
+function Picker:_window_width()
+    local max_width = config.get().window.max_width or 80
+    local max_display = 0
+    for _, row in ipairs(self:_layout()) do
+        max_display = math.max(max_display, vim.fn.strdisplaywidth(row.text))
+    end
+    return math.min(max_display, max_width) + 2
 end
 
 -- ピッカーを開く。既にアクティブなら閉じて終了する (トグル)
@@ -107,7 +172,7 @@ function Picker:_ensure_window()
     end
 
     local cfg = config.get()
-    local width = self.longest + 2
+    local width = self:_window_width()
     local height = #self.items
 
     local bufnr = self.bufnr
@@ -138,9 +203,10 @@ end
 
 -- バッファに行を書き込み、devicon の色を extmark で設定する
 function Picker:_render()
+    local rows = self:_layout()
     local lines = {}
-    for _, item in ipairs(self.items) do
-        table.insert(lines, item.text)
+    for _, row in ipairs(rows) do
+        table.insert(lines, row.text)
     end
 
     vim.api.nvim_set_option_value('modifiable', true, { buf = self.bufnr })
@@ -151,19 +217,20 @@ function Picker:_render()
 
     vim.api.nvim_buf_clear_namespace(self.bufnr, ICON_NS, 0, -1)
 
-    for i, item in ipairs(self.items) do
+    for i, row in ipairs(rows) do
+        local item = self.items[i]
         local name_hl = item.is_term and 'BufCtlTermName' or 'Normal'
 
         -- ファイル名部分のハイライト (端末は緑色)
-        vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, item.name_start, {
-            end_col = item.name_end,
+        vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, row.name_start, {
+            end_col = row.name_end,
             hl_group = name_hl,
             priority = 100,
         })
         -- devicon 由来のハイライト (アイコンの色をファイル種別で変える)
         if item.icon_hl then
-            vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, item.icon_start, {
-                end_col = item.name_start - 1,
+            vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, row.icon_start, {
+                end_col = row.icon_end,
                 hl_group = item.icon_hl,
                 priority = 200,
             })
@@ -291,7 +358,7 @@ function Picker:_refresh_after_delete()
     self:_render()
     vim.api.nvim_win_set_config(self.winid, {
         height = #self.items,
-        width = self.longest + 2,
+        width = self:_window_width(),
     })
     -- 行数が減ってカーソルが範囲外にならないよう、有効範囲にクランプして設定する
     local row = math.min(vim.api.nvim_win_get_cursor(self.winid)[1], #self.items)

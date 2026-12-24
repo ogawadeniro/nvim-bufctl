@@ -85,6 +85,7 @@ suite("config.lua", function()
   assert_eq(cfg.icons.term, "", "デフォルト icons.term は端末アイコン")
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
+  assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
   assert_eq(cfg.keymaps.open, "<leader>b", "デフォルト keymaps.open は <leader>b")
 
@@ -607,6 +608,83 @@ suite("picker.lua (開閉)", function()
     vim.api.nvim_buf_delete(picker_bufnr, { force = true })
   end
   vim.api.nvim_buf_delete(test_buf, { force = true })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker の最大幅と省略表示
+----------------------------------------------------------------------
+suite("picker.lua (最大幅と省略表示)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 省略対象になる長い名前のバッファを用意する
+  local long_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(long_buf, "very_long_file_name_for_truncation_test.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = long_buf })
+
+  config.setup({ window = { max_width = 20 } })
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), "max_width 設定でもピッカーが開く")
+
+  if picker_winid and vim.api.nvim_win_is_valid(picker_winid) then
+    local lines = vim.api.nvim_buf_get_lines(picker_bufnr, 0, -1, false)
+    local long_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == long_buf then
+        long_row = i
+        break
+      end
+    end
+    assert_true(long_row ~= nil, "長い名前のバッファが一覧に含まれる")
+    if long_row then
+      local line = lines[long_row]
+      assert_true(vim.fn.strdisplaywidth(line) <= 20, "長い名前の行が max_width セル以内に収まる")
+      assert_eq(line:sub(-3), "…", "省略された行が '…' で終わる")
+    end
+    for _, line in ipairs(lines) do
+      assert_true(vim.fn.strdisplaywidth(line) <= 20, "すべての行が max_width セル以内に収まる")
+    end
+
+    local wcfg = vim.api.nvim_win_get_config(picker_winid)
+    assert_true(wcfg.width <= 20 + 2, "ウィンドウ幅が max_width + 2 以下")
+
+    -- extmark の名前範囲が描画行内に収まることを確認する
+    local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
+    local marks = vim.api.nvim_buf_get_extmarks(picker_bufnr, ns, 0, -1, { details = true })
+    for _, mark in ipairs(marks) do
+      local row = mark[2] + 1
+      local line_len = #lines[row]
+      local end_col = mark[4].end_col
+      assert_true(mark[3] >= 0 and mark[3] <= line_len, "extmark の開始位置が描画行内に収まる")
+      assert_true(end_col >= mark[3] and end_col <= line_len, "extmark の終了位置が描画行内に収まる")
+    end
+  end
+
+  -- 後始末: ピッカー・バッファ・設定・グローバルを元に戻す
+  picker:close()
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  vim.api.nvim_buf_delete(long_buf, { force = true })
+  config.setup({ window = { max_width = 80 } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
