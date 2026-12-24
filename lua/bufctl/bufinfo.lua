@@ -145,17 +145,17 @@ function M.collect(pre_winid)
         -- 未カレント行は先頭に半角スペース1つ、カレント行は current アイコンのみを付ける
         -- (current の後ろにスペースを入れないことで両者のアイコン位置が揃う)
         local prefix = is_current and ico.current or " "
-        -- 変更アイコンはファイル種別アイコンとバッファ名の間に置き、後ろにスペースを付与する
-        local name_prefix = is_modified and (ico.modified .. " ") or ""
+        -- 変更アイコンはバッファ名の末尾に置き、前に区切りスペースを付与する
+        local suffix = is_modified and (" " .. ico.modified) or ""
 
         -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
-        local text = prefix .. icon .. " " .. name_prefix .. display_name
+        local text = prefix .. icon .. " " .. display_name .. suffix
         longest = math.max(longest, #text)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
         local icon_start = #prefix
         local icon_end = icon_start + #icon
-        local name_start = icon_start + #icon + 1 + #name_prefix
+        local name_start = icon_start + #icon + 1
         local name_end = name_start + #display_name
 
         table.insert(items, {
