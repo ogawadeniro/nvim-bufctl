@@ -52,7 +52,7 @@ No other external deps. Confirmation uses `vim.fn.input` (built-in).
 
 ## State
 
-Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` while the picker is open and restored on close.
+Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original return window is saved in `vim.g.bufctl_pre_winid` while the picker is open and cleared on close or external close. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` while the picker is open and restored on close.
 
 Auxiliary float windows share state via globals: help uses `vim.g.bufctl_help_winid` / `vim.g.bufctl_help_bufnr`, and preview uses `vim.g.bufctl_preview_winid` / `vim.g.bufctl_preview_bufnr`. This state is cleaned up when its window or buffer becomes invalid, when `Picker.new()` finds a valid preview but no valid picker window (orphan), and when the picker closes (`Picker:close()` or external close via the `WinClosed` autocmd).
 

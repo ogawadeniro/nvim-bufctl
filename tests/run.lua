@@ -706,11 +706,13 @@ suite("picker.lua (開閉)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 表示対象のバッファを用意する
@@ -751,6 +753,7 @@ suite("picker.lua (開閉)", function()
   vim.api.nvim_buf_delete(test_buf, { force = true })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
@@ -765,11 +768,13 @@ suite("picker.lua (最大幅と省略表示)", function()
 
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 省略対象になる長い名前のバッファを用意する
@@ -849,6 +854,7 @@ suite("picker.lua (最大幅と省略表示)", function()
   config.setup({ window = { max_width = 80 } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
@@ -864,6 +870,7 @@ suite("picker.lua (表示幅計測)", function()
 
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_preview_winid = vim.g.bufctl_preview_winid
@@ -877,6 +884,7 @@ suite("picker.lua (表示幅計測)", function()
   end
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 全角文字とタブを含む名前のバッファを用意する
@@ -928,6 +936,7 @@ suite("picker.lua (表示幅計測)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_preview_winid = orig_preview_winid
@@ -946,6 +955,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
 
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_preview_winid = vim.g.bufctl_preview_winid
@@ -963,6 +973,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   end
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
   -- 基本の端密着を検証するため、タブライン・ステータスラインを非表示にする
   vim.o.laststatus = 0
@@ -971,6 +982,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   local function open_once()
     vim.g.bufctl_bufnr = nil
     vim.g.bufctl_winid = nil
+    vim.g.bufctl_pre_winid = nil
     local picker = Picker.new()
     picker:open()
     local wcfg = nil
@@ -1279,6 +1291,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   config.setup({ window = { position = "bottom-left" } })
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   local reuse_picker = Picker.new()
   reuse_picker:open()
   local reuse_winid = reuse_picker.winid
@@ -1313,6 +1326,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   end
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
 
   -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
   for _, w in ipairs(vim.api.nvim_list_wins()) do
@@ -1325,6 +1339,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   config.setup({ window = { row = false, col = false, anchor = false, position = "bottom-left" } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_preview_winid = orig_preview_winid
@@ -1344,11 +1359,13 @@ suite("picker.lua (削除後の幅再計算)", function()
 
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 最長行になる長い名前と、短い名前のバッファを用意する
@@ -1409,6 +1426,7 @@ suite("picker.lua (削除後の幅再計算)", function()
   config.setup({ window = { max_width = 80 } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
@@ -1423,11 +1441,13 @@ suite("picker.lua (削除後処理)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 削除対象 (先頭) と残るバッファ (末尾) を用意する
@@ -1480,6 +1500,7 @@ suite("picker.lua (削除後処理)", function()
   end
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
@@ -1496,6 +1517,7 @@ suite("picker.lua (分割・タブで開く)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
@@ -1505,6 +1527,7 @@ suite("picker.lua (分割・タブで開く)", function()
   local orig_tab_count = #vim.api.nvim_list_tabpages()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 開く対象のバッファを用意する
@@ -1529,6 +1552,7 @@ suite("picker.lua (分割・タブで開く)", function()
     vim.fn.win_gotoid(orig_win)
     vim.g.bufctl_bufnr = nil
     vim.g.bufctl_winid = nil
+    vim.g.bufctl_pre_winid = nil
   end
 
   -- キー操作を実行してピッカーを閉じ、対象バッファを現在のウィンドウに開く
@@ -1594,6 +1618,7 @@ suite("picker.lua (分割・タブで開く)", function()
   vim.api.nvim_buf_delete(target_buf, { force = true })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
 end)
@@ -1608,12 +1633,14 @@ suite("picker.lua (キーマップ再設定)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
   local orig_buf = vim.api.nvim_win_get_buf(orig_win)
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_orig_guicursor = nil
 
   -- 開く対象のバッファを用意する
@@ -1690,6 +1717,7 @@ suite("picker.lua (キーマップ再設定)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
@@ -1706,6 +1734,7 @@ suite("picker.lua (キーマップヘルプ)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
@@ -1713,6 +1742,7 @@ suite("picker.lua (キーマップヘルプ)", function()
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_help_winid = nil
   vim.g.bufctl_help_bufnr = nil
   vim.g.bufctl_orig_guicursor = nil
@@ -1932,6 +1962,7 @@ suite("picker.lua (キーマップヘルプ)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
@@ -1950,6 +1981,7 @@ suite("picker.lua (バッファプレビュー)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_preview_winid = vim.g.bufctl_preview_winid
@@ -1959,6 +1991,7 @@ suite("picker.lua (バッファプレビュー)", function()
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_help_winid = nil
   vim.g.bufctl_help_bufnr = nil
   vim.g.bufctl_preview_winid = nil
@@ -2318,6 +2351,7 @@ suite("picker.lua (バッファプレビュー)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_preview_winid = orig_preview_winid
@@ -2338,6 +2372,7 @@ suite("picker.lua (プレビューの削除後追従)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_preview_winid = vim.g.bufctl_preview_winid
@@ -2348,6 +2383,7 @@ suite("picker.lua (プレビューの削除後追従)", function()
   local orig_buf = vim.api.nvim_win_get_buf(orig_win)
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_help_winid = nil
   vim.g.bufctl_help_bufnr = nil
   vim.g.bufctl_preview_winid = nil
@@ -2449,6 +2485,7 @@ suite("picker.lua (プレビューの削除後追従)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_preview_winid = orig_preview_winid
@@ -2570,6 +2607,7 @@ suite("picker.lua (プレビュー外部クローズ)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_preview_winid = vim.g.bufctl_preview_winid
@@ -2579,6 +2617,7 @@ suite("picker.lua (プレビュー外部クローズ)", function()
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_help_winid = nil
   vim.g.bufctl_help_bufnr = nil
   vim.g.bufctl_preview_winid = nil
@@ -2659,6 +2698,7 @@ suite("picker.lua (プレビュー外部クローズ)", function()
   })
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = 999999 -- 無効なピッカーウィンドウを模擬する
+  vim.g.bufctl_pre_winid = nil
   vim.g.bufctl_preview_winid = orphan_win
   vim.g.bufctl_preview_bufnr = orphan_buf
   local orphan_picker = Picker.new()
@@ -2678,6 +2718,7 @@ suite("picker.lua (プレビュー外部クローズ)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_preview_winid = orig_preview_winid
@@ -2700,6 +2741,7 @@ suite("picker.lua (プレビューフォーカス)", function()
   -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
   local orig_help_winid = vim.g.bufctl_help_winid
   local orig_help_bufnr = vim.g.bufctl_help_bufnr
   local orig_preview_winid = vim.g.bufctl_preview_winid
@@ -2736,6 +2778,7 @@ suite("picker.lua (プレビューフォーカス)", function()
   local function reset_globals()
     vim.g.bufctl_bufnr = nil
     vim.g.bufctl_winid = nil
+    vim.g.bufctl_pre_winid = nil
     vim.g.bufctl_help_winid = nil
     vim.g.bufctl_help_bufnr = nil
     vim.g.bufctl_preview_winid = nil
@@ -2832,6 +2875,7 @@ suite("picker.lua (プレビューフォーカス)", function()
       "プレビューフォーカス中の close() 後は元のウィンドウへフォーカスが戻る")
     assert_eq(vim.g.bufctl_preview_winid, nil, "close() 後に preview winid がクリアされる")
     assert_eq(vim.g.bufctl_preview_bufnr, nil, "close() 後に preview bufnr がクリアされる")
+    assert_eq(vim.g.bufctl_pre_winid, nil, "close() 後に pre_winid グローバルがクリアされる")
     assert_eq(vim.o.guicursor, orig_guicursor, "プレビューフォーカス中の close() 後も guicursor が元に戻る")
   end)
 
@@ -2858,6 +2902,7 @@ suite("picker.lua (プレビューフォーカス)", function()
       "プレビューフォーカス中の外部クローズ後に preview bufnr がクリアされる")
     assert_eq(picker.preview_winid, nil, "外部クローズ後に Picker の preview_winid がクリアされる")
     assert_eq(picker.winid, nil, "外部クローズ後に Picker の winid がクリアされる")
+    assert_eq(vim.g.bufctl_pre_winid, nil, "プレビューフォーカス中の外部クローズ後に pre_winid グローバルがクリアされる")
   end)
 
   -- プレビューフォーカスから新しい Picker を作り直すと pre_winid にプレビューを採用しない
@@ -2914,6 +2959,81 @@ suite("picker.lua (プレビューフォーカス)", function()
       "ピッカーフォーカス中の M.open() でピッカーが閉じる")
     assert_eq(vim.api.nvim_get_current_win(), orig_win,
       "M.open() でピッカーを閉じると元のウィンドウへフォーカスが戻る")
+  end)
+
+  -- 複数の通常ウィンドウがある状態でもプレビューフォーカスから元の pre_winid を引き継ぐ
+  do
+    vim.fn.win_gotoid(orig_win)
+    vim.cmd("split")
+    local second_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_buf(second_win, target_b)
+    -- second_win を起点に開いたピッカーの pre_winid が保存される
+    bufctl.open()
+    local picker_winid = vim.g.bufctl_winid
+    local picker_bufnr = vim.g.bufctl_bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "複数ウィンドウテスト用ピッカーが開く")
+    assert_eq(vim.g.bufctl_pre_winid, second_win,
+      "ピッカー表示中は元の pre_winid がグローバルに保存される")
+    assert_true(run_buf_map(picker_bufnr, "p"), "複数ウィンドウテスト用に p でプレビューを開く")
+    assert_true(run_buf_map(picker_bufnr, "P"), "複数ウィンドウテスト用に P でプレビューへ移る")
+    local preview_winid = vim.g.bufctl_preview_winid
+    assert_eq(vim.api.nvim_get_current_win(), preview_winid,
+      "複数ウィンドウテストではプレビューがカレント")
+    local multi_open_ok, multi_open_err = pcall(bufctl.open)
+    assert_true(multi_open_ok, "複数ウィンドウでのプレビューフォーカス中の M.open() がエラーにならない"
+      .. (multi_open_ok and "" or (": " .. vim.inspect(multi_open_err))))
+    assert_true(vim.api.nvim_win_is_valid(picker_winid),
+      "複数ウィンドウでのプレビューフォーカス中の M.open() でピッカーは閉じない")
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "複数ウィンドウでのプレビューフォーカス中の M.open() でピッカーへフォーカスが移る")
+    assert_eq(vim.g.bufctl_pre_winid, second_win,
+      "複数ウィンドウでもプレビューフォーカスからの M.open() で元の pre_winid を引き継ぐ")
+    -- Enter で元のウィンドウ (先頭の通常ウィンドウではない second_win) へ戻る
+    assert_true(run_buf_map(picker_bufnr, "<CR>"), "<Enter> のキーマップが登録されている")
+    assert_eq(vim.api.nvim_get_current_win(), second_win,
+      "複数通常ウィンドウでもプレビューフォーカスからの Enter は元のウィンドウへ戻る")
+    -- 後始末: 追加したウィンドウとピッカーバッファを片付ける
+    if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+      vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+    end
+    if vim.api.nvim_win_is_valid(second_win) and second_win ~= orig_win then
+      vim.api.nvim_win_close(second_win, true)
+    end
+    reset_globals()
+  end
+
+  -- プレビューウィンドウは有効だがバッファだけ無効な状態で M.open() してもピッカーが閉じない
+  with_picker(function(picker, picker_winid, picker_bufnr)
+    assert_true(run_buf_map(picker_bufnr, "p"), "バッファ無効テスト用に p でプレビューを開く")
+    local preview_winid = picker.preview_winid
+    local preview_bufnr = picker.preview_bufnr
+    assert_true(run_buf_map(picker_bufnr, "P"), "バッファ無効テスト用に P でプレビューへ移る")
+    assert_eq(vim.api.nvim_get_current_win(), preview_winid,
+      "バッファ無効テストではプレビューがカレント")
+    -- プレビューウィンドウを残したまま表示バッファを差し替える
+    -- (元のプレビューバッファは bufhidden=wipe により無効になる)
+    vim.api.nvim_win_set_buf(preview_winid, target_b)
+    if vim.api.nvim_buf_is_valid(preview_bufnr) then
+      vim.api.nvim_buf_delete(preview_bufnr, { force = true })
+    end
+    assert_true(vim.api.nvim_win_is_valid(preview_winid),
+      "プレビューウィンドウは有効なまま")
+    assert_true(not vim.api.nvim_buf_is_valid(preview_bufnr),
+      "プレビューバッファだけが無効になる")
+    assert_eq(vim.api.nvim_get_current_win(), preview_winid,
+      "バッファ差し替え後もプレビューがカレント")
+    local broken_open_ok, broken_open_err = pcall(bufctl.open)
+    assert_true(broken_open_ok, "プレビューバッファ無効中の M.open() がエラーにならない"
+      .. (broken_open_ok and "" or (": " .. vim.inspect(broken_open_err))))
+    assert_true(vim.api.nvim_win_is_valid(picker_winid),
+      "プレビューバッファ無効中の M.open() でピッカーが閉じない")
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "プレビューバッファ無効中の M.open() でフォーカスがピッカーへ戻る")
+    assert_true(not vim.api.nvim_win_is_valid(preview_winid),
+      "プレビューバッファ無効中の M.open() でプレビューウィンドウが閉じる")
+    assert_eq(vim.g.bufctl_pre_winid, orig_win,
+      "プレビューバッファ無効中の M.open() 後も元の pre_winid が引き継がれる")
   end)
 
   -- プレビューフォーカス中の <leader>b トグル動作
@@ -3037,6 +3157,7 @@ suite("picker.lua (プレビューフォーカス)", function()
   bufctl.setup()
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
   vim.g.bufctl_help_winid = orig_help_winid
   vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_preview_winid = orig_preview_winid
