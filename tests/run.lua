@@ -2406,6 +2406,193 @@ suite("picker.lua (バッファプレビュー)", function()
 end)
 
 ----------------------------------------------------------------------
+-- Picker のプレビューのスクロール
+----------------------------------------------------------------------
+suite("picker.lua (プレビューのスクロール)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  -- グローバルと既存ウィンドウ・画面設定を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
+  vim.g.bufctl_help_winid = nil
+  vim.g.bufctl_help_bufnr = nil
+  vim.g.bufctl_preview_winid = nil
+  vim.g.bufctl_preview_bufnr = nil
+  vim.g.bufctl_orig_guicursor = nil
+  -- テスト前から存在するウィンドウ・バッファを記録し、後始末で差分だけ閉じる
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  local function run_tests()
+  -- 画面サイズを固定してプレビューの表示範囲を検証しやすくする
+  vim.o.columns = 80
+  vim.o.lines = 24
+  vim.o.showtabline = 0
+  vim.o.laststatus = 0
+
+  -- 画面高さより多い行数 (100行) のバッファを用意する
+  local long_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(long_buf, "preview_scroll_long.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = long_buf })
+  local long_lines = {}
+  for i = 1, 100 do
+    long_lines[i] = string.format("scroll_line_%03d", i)
+  end
+  vim.api.nvim_buf_set_lines(long_buf, 0, -1, false, long_lines)
+
+  -- 指定バッファのローカルキーマップを実行する
+  local function run_buf_map(bufnr, lhs)
+    if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+      return false
+    end
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+      if map.lhs == lhs and type(map.callback) == "function" then
+        map.callback()
+        return true
+      end
+    end
+    return false
+  end
+
+  local function find_row(picker, bufnr)
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == bufnr then
+        return i
+      end
+    end
+    return nil
+  end
+
+  local function preview_view(winid)
+    return vim.api.nvim_win_call(winid, function()
+      return vim.fn.winsaveview()
+    end)
+  end
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+    "スクロールテスト用ピッカーが開く")
+
+  local long_row = find_row(picker, long_buf)
+  assert_true(long_row ~= nil, "長いバッファが一覧に含まれる")
+
+  if long_row then
+    vim.api.nvim_win_set_cursor(picker_winid, { long_row, 0 })
+    assert_true(run_buf_map(picker_bufnr, "p"), "p のキーマップが登録されている")
+    local preview_winid = picker.preview_winid
+    local preview_bufnr = picker.preview_bufnr
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "長いバッファのプレビューウィンドウが開く")
+    assert_true(preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(preview_bufnr),
+      "長いバッファのプレビューバッファが作成される")
+
+    -- プレビューの高さより多くの行がすべて読み込まれている
+    local preview_lines_all = vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
+    local preview_height = vim.api.nvim_win_get_config(preview_winid).height
+    assert_true(preview_height < 100, "プレビューウィンドウの高さは100行より小さい")
+    assert_eq(#preview_lines_all, 100, "プレビューには対象バッファの全100行が読み込まれる")
+    assert_eq(preview_lines_all[1], "scroll_line_001", "プレビューの1行目が対象バッファの1行目と一致する")
+    assert_eq(preview_lines_all[100], "scroll_line_100", "プレビューの最終行が対象バッファの最終行と一致する")
+
+    -- P でプレビューへフォーカスし、G で末尾までスクロールできる
+    assert_true(run_buf_map(picker_bufnr, "P"), "ピッカーで P を実行できる")
+    assert_eq(vim.api.nvim_get_current_win(), preview_winid,
+      "P でプレビューへフォーカスが移る")
+    local first_view = preview_view(preview_winid)
+    assert_eq(first_view.topline, 1, "フォーカス直後のプレビューは先頭から表示される")
+    vim.cmd("normal! G")
+    assert_eq(vim.api.nvim_win_get_cursor(preview_winid)[1], 100,
+      "プレビューで G を押すと最終行へ移動する")
+    local last_view = preview_view(preview_winid)
+    assert_true(last_view.topline > first_view.topline,
+      "プレビューで G を押すとウィンドウの表示範囲が末尾へ動く")
+    vim.cmd("normal! gg")
+    assert_eq(vim.api.nvim_win_get_cursor(preview_winid)[1], 1,
+      "プレビューで gg を押すと先頭行へ戻る")
+    local top_view = preview_view(preview_winid)
+    assert_eq(top_view.topline, 1, "プレビューで gg を押すと表示範囲が先頭へ戻る")
+
+    -- プレビューを再描画してもエラーにならず、全行とスクロール可能な状態を維持する
+    local redraw_winid = picker.preview_winid
+    local redraw_ok, redraw_err = pcall(function()
+      picker:_render_preview(picker.items[long_row])
+    end)
+    assert_true(redraw_ok, "プレビューの再描画がエラーにならない"
+      .. (redraw_ok and "" or (": " .. vim.inspect(redraw_err))))
+    assert_eq(#vim.api.nvim_buf_get_lines(picker.preview_bufnr, 0, -1, false), 100,
+      "再描画後もプレビューに全100行が読み込まれている")
+    assert_true(redraw_winid ~= nil and vim.api.nvim_win_is_valid(redraw_winid),
+      "再描画後もプレビューウィンドウが開いたまま")
+  end
+
+  picker:close()
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: 追加されたウィンドウ・バッファを閉じて設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  config.setup({})
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
 -- Picker のプレビュー削除後追従
 ----------------------------------------------------------------------
 suite("picker.lua (プレビューの削除後追従)", function()

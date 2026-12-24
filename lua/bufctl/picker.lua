@@ -54,11 +54,11 @@ local function truncate_to_width(text, max_width)
 end
 
 -- プレビューに表示する行を取得する
+-- スクロール可能にするため対象バッファの全行を読み込む
 -- 対象バッファが空・未ロード・読み込み不可でもプレースホルダを返して落ちないようにする
 -- @param bufnr number: 対象バッファ
--- @param max_lines number: 取得する最大行数
 -- @return string[]: プレビュー表示行
-local function preview_lines(bufnr, max_lines)
+local function preview_lines(bufnr)
     if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then
         return { "(buffer not loaded)" }
     end
@@ -66,7 +66,7 @@ local function preview_lines(bufnr, max_lines)
         return { "(buffer not loaded)" }
     end
     -- 端末バッファなど特殊なバッファでもエラーにならないよう protected call で読む
-    local ok, lines = pcall(vim.api.nvim_buf_get_lines, bufnr, 0, max_lines, false)
+    local ok, lines = pcall(vim.api.nvim_buf_get_lines, bufnr, 0, -1, false)
     if not ok or type(lines) ~= 'table' then
         return { "(buffer not loaded)" }
     end
@@ -1055,20 +1055,39 @@ function Picker:_render_preview(item)
     if not (self.preview_winid and self.preview_bufnr) then
         return
     end
-    -- 画面いっぱいの高さを先に求め、その分だけ内容を取得する
+    -- 画面いっぱいの高さを先に求める (内容は画面に収まらなくても全行読み込む)
     local geo = preview_geometry(self.winid)
     if not geo then
         -- 画面が狭く収まらない場合は既存のプレビューを閉じて整合を保つ
         self:_close_preview()
         return
     end
-    local lines = preview_lines(item.bufnr, geo.height)
+    local lines = preview_lines(item.bufnr)
+
+    -- 再描画前のカーソル・スクロール位置を控えておく (行数が減っても破綻しないように)
+    local prev_view = nil
+    if self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid) then
+        local ok_view, view = pcall(vim.api.nvim_win_call, self.preview_winid, vim.fn.winsaveview)
+        if ok_view and type(view) == 'table' then
+            prev_view = view
+        end
+    end
 
     vim.api.nvim_set_option_value('modifiable', true, { buf = self.preview_bufnr })
     vim.api.nvim_set_option_value('readonly', false, { buf = self.preview_bufnr })
     vim.api.nvim_buf_set_lines(self.preview_bufnr, 0, -1, false, lines)
     vim.api.nvim_set_option_value('modifiable', false, { buf = self.preview_bufnr })
     vim.api.nvim_set_option_value('readonly', true, { buf = self.preview_bufnr })
+
+    -- 新しい行数に収まる範囲で元のカーソル・スクロール位置を復元する
+    if prev_view and self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid) then
+        local max_row = math.max(1, #lines)
+        prev_view.lnum = math.max(1, math.min(max_row, prev_view.lnum or 1))
+        prev_view.topline = math.max(1, math.min(max_row, prev_view.topline or 1))
+        pcall(vim.api.nvim_win_call, self.preview_winid, function()
+            vim.fn.winrestview(prev_view)
+        end)
+    end
 
     -- 対象バッファの filetype をプレビューに反映する (任意・失敗しても続行)
     local ft_ok, ft = pcall(vim.api.nvim_get_option_value, 'filetype', { buf = item.bufnr })
@@ -1133,7 +1152,8 @@ function Picker:_on_preview()
     if not geo then
         return
     end
-    local lines = preview_lines(item.bufnr, geo.height)
+    -- 全行を読み込むことで、フォーカス時のスクロールで末尾まで閲覧できる
+    local lines = preview_lines(item.bufnr)
 
     -- プレビュー用のスクラッチバッファを作成する
     local bufnr = vim.api.nvim_create_buf(false, true)
