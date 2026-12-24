@@ -832,8 +832,18 @@ function Picker:_apply_highlights()
     vim.fn.clearmatches(self.winid)
     -- 無名バッファのみ着色 (名前なし行の見た目を分かりやすくする)
     vim.fn.matchadd('BufCtlNoFile', '\\vNo Name$', 11, 5)
-    vim.fn.matchadd('BufCtlIndicator', '\\v^▶', 10, 7)
-    vim.fn.matchadd('BufCtlModified', '\\v', 10, 8)
+    -- カレント行と変更あり行のアイコンは設定値に追従させる
+    -- 空文字列だと空パターンが全行にマッチするため、その場合は登録しない
+    local icons = config.get().icons
+    if icons.current and icons.current ~= '' then
+        -- 正規表現メタ文字を含むカスタムアイコンでも壊れないよう \V でリテラル扱いにする
+        local pattern = '^\\V' .. vim.fn.escape(icons.current, '\\')
+        vim.fn.matchadd('BufCtlIndicator', pattern, 10, 7)
+    end
+    if icons.modified and icons.modified ~= '' then
+        local pattern = '\\V' .. vim.fn.escape(icons.modified, '\\')
+        vim.fn.matchadd('BufCtlModified', pattern, 10, 8)
+    end
 
     local hl = config.get().highlights
     -- デフォルトリンクと各ハイライトグループを定義 (見た目は従来どおり)
