@@ -219,8 +219,11 @@ first cell holds `current` or a space, and the second cell holds `modified`
 or a space. The buffer icon (`dir`, `term`, or `file`) comes immediately
 after those two cells and is followed by a space before the buffer name, so
 the file-type icon column lines up on every row. `current` and `modified` are
-used only in these leading slots and have no extra trailing space. Trailing
-spaces on any icon add extra spacing.
+used only in these leading slots and have no extra trailing space. Because
+rows are assembled by simple string concatenation, `current` and `modified`
+must each be one display cell wide (taking 'ambiwidth' into account); wider
+values make the file-type icon column misalign. Trailing spaces on any icon
+add extra spacing.
 
 ==============================================================================
 8. HEALTH CHECK                                           *bufctl-health*
