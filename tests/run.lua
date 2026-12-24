@@ -1831,9 +1831,9 @@ suite("picker.lua (キーマップヘルプ)", function()
     -- プレビュー表示とフォーカス切り替えの説明が両方含まれる
     do
       local content = table.concat(vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false), "\n")
-      assert_true(content:find("バッファをプレビュー表示", 1, true) ~= nil,
+      assert_true(content:find("Preview selected buffer", 1, true) ~= nil,
         "ヘルプ内容にプレビュー表示の説明が含まれる")
-      assert_true(content:find("ピッカーとプレビューを行き来", 1, true) ~= nil,
+      assert_true(content:find("Toggle picker/preview focus", 1, true) ~= nil,
         "ヘルプ内容にフォーカス切り替えの説明が含まれる")
     end
   end
@@ -2301,9 +2301,9 @@ suite("picker.lua (バッファプレビュー)", function()
   local help_content = table.concat(picker_custom:_help_lines(), "\n")
   assert_true(help_content:find("K", 1, true) ~= nil,
     "ヘルプ内容にカスタム preview キーが含まれる")
-  assert_true(help_content:find("バッファをプレビュー表示", 1, true) ~= nil,
+  assert_true(help_content:find("Preview selected buffer", 1, true) ~= nil,
     "ヘルプ内容にプレビューの説明が含まれる")
-  assert_true(help_content:find("ピッカーとプレビューを行き来", 1, true) ~= nil,
+  assert_true(help_content:find("Toggle picker/preview focus", 1, true) ~= nil,
     "ヘルプ内容にフォーカス切り替えの説明が含まれる")
   assert_true(run_buf_map(custom_bufnr, "K"), "カスタム preview キー K が登録されている")
   assert_true(picker_custom.preview_winid ~= nil
@@ -6303,7 +6303,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     -- バッファ削除でピッカー幅が変わるとヘルプも再配置されタイトルを維持する
     reset_globals()
     config.setup({ window = { position = "bottom-left", border = "rounded" } })
-    vim.o.columns = 120
+    vim.o.columns = 80
     vim.o.lines = 24
     vim.o.showtabline = 0
     vim.o.laststatus = 0
@@ -6487,20 +6487,73 @@ suite("doc/bufctl.txt", function()
   local content = table.concat(vim.fn.readfile(doc_path), "\n")
   assert_true(content:find("*bufctl.txt*", 1, true) ~= nil, "*bufctl.txt* タグが含まれる")
   assert_true(content:find("*bufctl*", 1, true) ~= nil, "*bufctl* タグが含まれる")
-  assert_true(content:find("*bufctl-setup*", 1, true) ~= nil, "*bufctl-setup* タグが含まれる")
-  assert_true(content:find("*bufctl-keymaps*", 1, true) ~= nil, "*bufctl-keymaps* タグが含まれる")
+  -- 主要タグがすべて記載されているか確認する
+  local tags = {
+    "*bufctl-contents*",
+    "*bufctl-introduction*",
+    "*bufctl-requirements*",
+    "*bufctl-installation*",
+    "*bufctl-setup*",
+    "*bufctl-keymaps*",
+    "*bufctl-commands*",
+    "*bufctl-config*",
+    "*bufctl-health*",
+  }
+  for _, tag in ipairs(tags) do
+    assert_true(content:find(tag, 1, true) ~= nil, tag .. " タグが含まれる")
+  end
   -- デフォルト設定の一部が記載されているか確認する
   assert_true(content:find("max_width = 80", 1, true) ~= nil, "デフォルトの window.max_width が記載されている")
   assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
   assert_true(content:find("preview = 'p'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
   assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
-  assert_true(content:find("可能なフローティングウィンドウ", 1, true) ~= nil,
+  -- 英語の見出しと構成が維持されているか確認する
+  local headings = {
+    "1. INTRODUCTION",
+    "2. REQUIREMENTS",
+    "3. INSTALLATION",
+    "4. SETUP",
+    "5. KEYMAPS",
+    "6. COMMANDS AND API",
+    "7. CONFIGURATION NOTES",
+    "8. HEALTH CHECK",
+  }
+  for _, heading in ipairs(headings) do
+    assert_true(content:find(heading, 1, true) ~= nil,
+      heading .. " の見出しが記載されている")
+  end
+  -- アイコン設定例を除いた本文に日本語が残っていないか確認する
+  -- (アイコン例には絵文字・記号が含まれるため切り出す)
+  local body_lines = {}
+  local in_icons = false
+  for _, line in ipairs(vim.fn.readfile(doc_path)) do
+    if in_icons then
+      if line:match("^%s*},%s*$") then
+        in_icons = false
+      end
+    else
+      local _, close_pos = line:find("icons = {", 1, true)
+      if close_pos then
+        -- 1 行で完結する icons 指定はその行だけを除外する
+        if not line:find("}", close_pos + 1, true) then
+          in_icons = true
+        end
+      else
+        body_lines[#body_lines + 1] = line
+      end
+    end
+  end
+  local body = table.concat(body_lines, "\n")
+  -- ひらがな・カタカナ・漢字など UTF-8 の日本語範囲 (U+3000〜U+9FFF) を検出する
+  assert_true(body:find("[\227-\233][\128-\191][\128-\191]") == nil,
+    "本文に日本語が残っていない")
+  assert_true(content:find("focusable floating window", 1, true) ~= nil,
     "プレビューがフォーカス可能なフロートであることが記載されている")
   assert_true(content:find("BufCtl Help", 1, true) ~= nil,
     "ヘルプウィンドウのタイトルが記載されている")
   assert_true(content:find("BufCtl Preview", 1, true) ~= nil,
     "プレビューウィンドウのタイトルが記載されている")
-  assert_true(content:find("左寄せの", 1, true) ~= nil,
+  assert_true(content:find("left-aligned title", 1, true) ~= nil,
     "各ウィンドウのタイトルが左寄せで表示されることが記載されている")
   assert_true(content:find("\" BufCtl \"", 1, true) ~= nil,
     "タイトルに前後スペースが入ることが記載されている")
@@ -6508,50 +6561,32 @@ suite("doc/bufctl.txt", function()
     "ヘルプのタイトルに前後スペースが入ることが記載されている")
   assert_true(content:find("\" BufCtl Preview \"", 1, true) ~= nil,
     "プレビューのタイトルに前後スペースが入ることが記載されている")
-  assert_true(content:find("キーマップヘルプ (デフォルト `g?`) は、現在設定されているキーマップを\nピッカーの隣のフローティングウィンドウに表示します", 1, true) ~= nil,
+  assert_true(content:find("The keymap help (default `g?`) shows the currently configured keymaps in a\nfloating window next to the picker", 1, true) ~= nil,
     "ヘルプがピッカーの隣に表示されることが記載されている")
-  assert_true(content:find("反対側に収まる場合は", 1, true) ~= nil,
+  assert_true(content:find("fits on the other side", 1, true) ~= nil,
     "逆側へ配置する挙動が記載されている")
-  assert_true(content:find("利用可能領域より高い場合は", 1, true) ~= nil,
+  assert_true(content:find("taller than the available area", 1, true) ~= nil,
     "利用可能な高さより高い場合の挙動が記載されている")
-  assert_true(content:find("画面幅を超える場合は", 1, true) ~= nil,
+  assert_true(content:find("exceeds the screen width", 1, true) ~= nil,
     "画面幅より広い場合の挙動が記載されている")
   -- プレビュー節だけを抜き出し、ピッカーのキーマップ表ではなく説明文を検証する
-  local preview_start = content:find("プレビュー (デフォルト `p`)", 1, true)
-  -- 目次にも同名の項目があるため、プレビュー節より後ろの見出しを探す
-  local preview_end = preview_start and content:find("6. コマンドと API", preview_start, true) or nil
+  local preview_start = content:find("The preview (default `p`)", 1, true)
+  -- 目次にも似た項目があるため、プレビュー節より後ろの見出しを探す
+  local preview_end = preview_start and content:find("6. COMMANDS AND API", preview_start, true) or nil
   assert_true(preview_start ~= nil and preview_end ~= nil and preview_start < preview_end,
     "プレビュー節を切り出せる")
   local preview_section = content:sub(preview_start or 1, (preview_end or #content) - 1)
-  assert_true(preview_section:find("全行が読み込まれる", 1, true) ~= nil,
+  assert_true(preview_section:find("loads all lines of the target buffer", 1, true) ~= nil,
     "プレビューが対象バッファの全行を読み込むことが記載されている")
-  assert_true(preview_section:find("スクロールできます", 1, true) ~= nil,
+  assert_true(preview_section:find("scroll through the content with normal cursor\nmotions", 1, true) ~= nil,
     "プレビューをスクロールできることが記載されている")
   assert_true(preview_section:find("`keymaps.close`", 1, true) ~= nil,
     "プレビュー節に keymaps.close の説明が記載されている")
   assert_true(preview_section:find("`q` / `<Esc>`", 1, true) ~= nil,
     "プレビュー節に閉じるキーのデフォルトが記載されている")
-  assert_true(preview_section:find("プレビューだけを閉じてピッカーへフォーカスを戻せます", 1, true) ~= nil,
+  assert_true(preview_section:find("close only the preview and return focus to the picker", 1, true) ~= nil,
     "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
-  -- 英語のままの見出しや説明文が残っていないか確認する
-  local english_leftovers = {
-    "Introduction",
-    "Requirements",
-    "Installation",
-    "Setup",
-    "Keymaps",
-    "Commands and API",
-    "Configuration notes",
-    "Health check",
-    "Set to false to suppress",
-    "focusable floating window",
-    "left-aligned title",
-  }
-  for _, phrase in ipairs(english_leftovers) do
-    assert_true(content:find(phrase, 1, true) == nil,
-      "英語の文言 '" .. phrase .. "' が残っていない")
-  end
 end)
 
 ----------------------------------------------------------------------

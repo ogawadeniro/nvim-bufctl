@@ -62,7 +62,7 @@ Float windows show left-aligned titles on their top border when a border is draw
 
 ## Language
 
-All comments, notifications, and UI strings are in Japanese.
+Code comments are in Japanese. User-facing text—`:help bufctl`, the `g?` keymap help window, notification messages, and README—is in English.
 
 ## Testing
 
