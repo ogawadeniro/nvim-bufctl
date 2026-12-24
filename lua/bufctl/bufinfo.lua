@@ -146,14 +146,16 @@ function M.collect(pre_winid)
         -- picker 側で名前の文字スタイル・色として示す
         local is_nofile = raw_name == "No Name"
 
-        -- 表示行を構築: 先頭からファイルタイプアイコンを置き、その後に区切りスペースと名前を続ける
+        -- 表示行を構築: 左右に半角スペース1つのパディングを付け、
+        -- 左パディングの直後にファイルタイプアイコン、区切りスペース、名前を続ける
         -- (extmark 計算のためバイト単位で揃える必要あり)
-        local text = icon .. " " .. display_name
+        local text = " " .. icon .. " " .. display_name .. " "
         longest = math.max(longest, #text)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
-        -- 全行でアイコンが左端の1列目に揃う
-        local icon_start = 0
+        -- 先頭パディングの1バイトの後からアイコンが始まり全行で揃う
+        -- 末尾パディングのスペースはアイコン・名前のどの範囲にも含めない
+        local icon_start = 1
         local icon_end = icon_start + #icon
         local name_start = icon_end + 1
         local name_end = name_start + #display_name
