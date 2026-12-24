@@ -50,6 +50,8 @@ No other external deps. Confirmation uses `vim.fn.input` (built-in).
 | `g?` | Show keymap help in a floating window |
 | `q` / `<Esc>` | Close picker |
 
+In the preview window, normal cursor motions scroll through all lines of the target buffer (the preview loads every line), and the close keys (`keymaps.close`, default `q` / `<Esc>`) close only the preview and return focus to the picker while keeping the picker open.
+
 ## State
 
 Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original return window is saved in `vim.g.bufctl_pre_winid` while the picker is open and cleared on close or external close. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` while the picker is open and restored on close.

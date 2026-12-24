@@ -4,7 +4,7 @@ A minimal Neovim plugin to list and switch between open buffers via a floating w
 
 Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `s` to open in a horizontal split, `v` to open in a vertical split, `t` to open in a new tab, `D` to delete, `p` to toggle a preview of the selected buffer, `P` to move focus between the picker and the preview, `g?` to show the keymap help (close the help with `q` / `<Esc>` / `g?`), or `q` / `<Esc>` to close.
 
-The preview opens as a focusable floating window next to the picker, updates as the selection moves, and closes together with the picker. Press `p` again in either the picker or the preview to hide it; closing it while the preview has focus returns focus to the picker.
+The preview opens as a focusable floating window next to the picker, loads all lines of the selected buffer so long buffers can be scrolled with normal cursor motions while it has focus, updates as the selection moves, and closes together with the picker. Press `p` again in either the picker or the preview to hide it; closing it while the preview has focus returns focus to the picker. While the preview has focus, the close keys (`q` / `<Esc>` by default, configurable via `keymaps.close`) close only the preview and return focus to the picker.
 
 Each floating window shows a left-aligned title on its top border when a border is drawn. The titles include one space before and after the text: `" BufCtl "` for the picker, `" BufCtl Help "` for the help, and `" BufCtl Preview "` for the preview.
 
@@ -115,11 +115,15 @@ the wider remaining space (right on a tie), touching the picker's outer border
 with no gap, and fills the remaining width and the available height (excluding
 the tabline, statusline, and command line). When the screen is too narrow or
 too short to fit the preview borders plus at least one cell of content, the
-preview is not shown. It keeps the full available height even when the buffer
-has fewer lines, and updates its placement and border as the selection moves,
-settings change, or the picker is reopened. Press `p` again in either the
-picker or the preview to hide it; closing it while it has focus returns focus
-to the picker. Press `P` to move focus between the picker and the preview.
+preview is not shown. It loads all lines of the selected buffer so long buffers
+can be scrolled with normal cursor motions while the preview has focus, keeps
+the full available height even when the buffer has fewer lines, and updates its
+placement and border as the selection moves, settings change, or the picker is
+reopened. Press `p` again in either the picker or the preview to hide it;
+closing it while it has focus returns focus to the picker. In the preview, the
+close keys (`q` / `<Esc>` by default, configurable via `keymaps.close`) close
+only the preview and return focus to the picker. Press `P` to move focus between
+the picker and the preview.
 
 `anchor`, `row`, and `col` override the values derived from `position`: `anchor` is
 used only when it is one of `'NW'`, `'NE'`, `'SW'`, or `'SE'` (any other value,

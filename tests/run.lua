@@ -5866,13 +5866,13 @@ suite("doc/bufctl.txt", function()
   assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
   assert_true(content:find("preview = 'p'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
   assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
-  assert_true(content:find("focusable floating window", 1, true) ~= nil,
+  assert_true(content:find("可能なフローティングウィンドウ", 1, true) ~= nil,
     "プレビューがフォーカス可能なフロートであることが記載されている")
   assert_true(content:find("BufCtl Help", 1, true) ~= nil,
     "ヘルプウィンドウのタイトルが記載されている")
   assert_true(content:find("BufCtl Preview", 1, true) ~= nil,
     "プレビューウィンドウのタイトルが記載されている")
-  assert_true(content:find("left-aligned title", 1, true) ~= nil,
+  assert_true(content:find("左寄せの", 1, true) ~= nil,
     "各ウィンドウのタイトルが左寄せで表示されることが記載されている")
   assert_true(content:find("\" BufCtl \"", 1, true) ~= nil,
     "タイトルに前後スペースが入ることが記載されている")
@@ -5880,15 +5880,29 @@ suite("doc/bufctl.txt", function()
     "ヘルプのタイトルに前後スペースが入ることが記載されている")
   assert_true(content:find("\" BufCtl Preview \"", 1, true) ~= nil,
     "プレビューのタイトルに前後スペースが入ることが記載されている")
-  assert_true(content:find("help (default `g?`) shows the currently configured keymaps in a\nfloating window next to the picker", 1, true) ~= nil,
+  assert_true(content:find("キーマップヘルプ (デフォルト `g?`) は、現在設定されているキーマップを\nピッカーの隣のフローティングウィンドウに表示します", 1, true) ~= nil,
     "ヘルプがピッカーの隣に表示されることが記載されている")
-  assert_true(content:find("fits on the other side", 1, true) ~= nil,
+  assert_true(content:find("反対側に収まる場合は", 1, true) ~= nil,
     "逆側へ配置する挙動が記載されている")
-  assert_true(content:find("taller than the available area", 1, true) ~= nil,
+  assert_true(content:find("利用可能領域より高い場合は", 1, true) ~= nil,
     "利用可能な高さより高い場合の挙動が記載されている")
-  assert_true(content:find("exceeds the screen width", 1, true) ~= nil,
+  assert_true(content:find("画面幅を超える場合は", 1, true) ~= nil,
     "画面幅より広い場合の挙動が記載されている")
+  -- プレビューのスクロールと閉じるキーの仕様が記載されているか確認する
+  assert_true(content:find("全行が読み込まれる", 1, true) ~= nil,
+    "プレビューが対象バッファの全行を読み込むことが記載されている")
+  assert_true(content:find("スクロールできます", 1, true) ~= nil,
+    "プレビューをスクロールできることが記載されている")
+  assert_true(content:find("`q` / `<Esc>`", 1, true) ~= nil,
+    "プレビューの閉じるキーが記載されている")
+  assert_true(content:find("プレビューだけを閉じてピッカーへフォーカスを戻せます", 1, true) ~= nil,
+    "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
+  -- 英語のままの文言が残っていないか確認する
+  assert_true(content:find("Introduction", 1, true) == nil,
+    "見出しが日本語化されている")
+  assert_true(content:find("Set to false to suppress", 1, true) == nil,
+    "例のコメントが日本語化されている")
 end)
 
 ----------------------------------------------------------------------
