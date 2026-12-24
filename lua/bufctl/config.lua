@@ -32,6 +32,7 @@ local defaults = {
         vsplit = 'v',
         tab = 't',
         delete = 'D',
+        help = 'g?',
         close = { 'q', '<Esc>' },
     },
     -- ハイライトグループの色設定
