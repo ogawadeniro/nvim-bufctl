@@ -7,7 +7,7 @@ local defaults = {
     -- 各バッファ種別に付与するアイコン文字列
     icons = {
         dir = " 󰉋 ",
-        term = "  ",
+        term = "  ",
         file = "  ",
         current = "▶",
         modified = " ",
