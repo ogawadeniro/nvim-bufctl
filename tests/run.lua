@@ -1556,6 +1556,7 @@ suite("picker.lua (バッファプレビュー)", function()
   vim.api.nvim_set_option_value("buflisted", true, { buf = unloaded_buf })
   vim.api.nvim_buf_set_lines(unloaded_buf, 0, -1, false, { "unloaded_line" })
 
+  -- 端末バッファは term:// 名を持つ通常バッファで模擬する (実端末は起動しない)
   local term_buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(term_buf, "term://bufctl-preview//7777:/bin/sh")
   vim.api.nvim_set_option_value("buflisted", true, { buf = term_buf })
@@ -1626,6 +1627,14 @@ suite("picker.lua (バッファプレビュー)", function()
     if preview_winid and vim.api.nvim_win_is_valid(preview_winid) then
       local wcfg = vim.api.nvim_win_get_config(preview_winid)
       assert_eq(wcfg.focusable, false, "プレビューウィンドウは focusable=false")
+      -- ピッカーとプレビューが水平方向に重ならないことを確認する
+      local pcfg = vim.api.nvim_win_get_config(picker_winid)
+      local ppos = vim.api.nvim_win_get_position(picker_winid)
+      local pv_pos = vim.api.nvim_win_get_position(preview_winid)
+      local picker_left, picker_right = ppos[2], ppos[2] + pcfg.width
+      local preview_left, preview_right = pv_pos[2], pv_pos[2] + wcfg.width
+      assert_true(preview_right <= picker_left or picker_right <= preview_left,
+        "プレビューウィンドウがピッカーと重ならない")
     end
     if preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr) then
       assert_eq(vim.api.nvim_get_option_value("modifiable", { buf = preview_bufnr }), false,
@@ -1666,15 +1675,16 @@ suite("picker.lua (バッファプレビュー)", function()
       assert_eq(lines[1], "(buffer not loaded)", "未ロードバッファではプレースホルダが表示される")
     end
 
-    -- 端末バッファでもエラーにならず内容またはプレースホルダが表示される
+    -- 端末バッファを模擬したバッファでもエラーにならず内容が表示される
     if row_term then
       local ok, err = pcall(function()
         vim.api.nvim_win_set_cursor(picker_winid, { row_term, 0 })
         vim.api.nvim_exec_autocmds("CursorMoved", { buffer = picker_bufnr })
       end)
-      assert_true(ok, "端末バッファでもプレビュー更新がエラーにならない" .. (ok and "" or (": " .. vim.inspect(err))))
+      assert_true(ok, "端末バッファを模擬したバッファでもプレビュー更新がエラーにならない"
+        .. (ok and "" or (": " .. vim.inspect(err))))
       local lines = preview_content(picker)
-      assert_true(#lines >= 1, "端末バッファでもプレビューに行が表示される")
+      assert_eq(lines[1], "term_line", "端末バッファを模擬したバッファの内容がプレビューに表示される")
     end
 
     -- もう一度 P を押すとプレビューが閉じる
@@ -1748,6 +1758,366 @@ suite("picker.lua (バッファプレビュー)", function()
     if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
       vim.api.nvim_buf_delete(bufnr, { force = true })
     end
+  end
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker のプレビュー削除後追従
+----------------------------------------------------------------------
+suite("picker.lua (プレビューの削除後追従)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_buf = vim.api.nvim_win_get_buf(orig_win)
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_help_winid = nil
+  vim.g.bufctl_help_bufnr = nil
+  vim.g.bufctl_preview_winid = nil
+  vim.g.bufctl_preview_bufnr = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 他のバッファの listed 状態を保存して一時的に非表示にする
+  local saved_listed = {}
+  for _, bufnr in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_valid(bufnr) then
+      saved_listed[bufnr] = vim.api.nvim_get_option_value("buflisted", { buf = bufnr })
+      vim.api.nvim_set_option_value("buflisted", false, { buf = bufnr })
+    end
+  end
+  -- カレントウィンドウには非表示のスクラッチバッファを表示しておく
+  local scratch_buf = vim.api.nvim_create_buf(false, false)
+  vim.api.nvim_win_set_buf(orig_win, scratch_buf)
+
+  local del_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(del_buf, "preview_delete_target.lua")
+  vim.api.nvim_buf_set_lines(del_buf, 0, -1, false, { "delete_1", "delete_2" })
+  vim.api.nvim_set_option_value("modified", false, { buf = del_buf })
+  vim.api.nvim_set_option_value("buflisted", true, { buf = del_buf })
+
+  local keep_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(keep_buf, "preview_keep_target.lua")
+  vim.api.nvim_buf_set_lines(keep_buf, 0, -1, false, { "keep_1", "keep_2" })
+  vim.api.nvim_set_option_value("modified", false, { buf = keep_buf })
+  vim.api.nvim_set_option_value("buflisted", true, { buf = keep_buf })
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+    "削除追従テスト用ピッカーが開く")
+  assert_eq(#picker.items, 2, "対象バッファ2件だけが一覧に表示される")
+
+  -- 削除対象が先頭行になるよう並べ替える
+  local del_row, keep_row
+  for i, item in ipairs(picker.items) do
+    if item.bufnr == del_buf then
+      del_row = i
+    elseif item.bufnr == keep_buf then
+      keep_row = i
+    end
+  end
+  if del_row and keep_row and del_row > keep_row then
+    local item = table.remove(picker.items, del_row)
+    table.insert(picker.items, 1, item)
+    picker:_render()
+  end
+  vim.api.nvim_win_set_cursor(picker_winid, { 1, 0 })
+  picker:_on_preview()
+  assert_true(picker.preview_winid ~= nil and vim.api.nvim_win_is_valid(picker.preview_winid),
+    "削除前に P でプレビューが開く")
+  local lines = vim.api.nvim_buf_get_lines(picker.preview_bufnr, 0, -1, false)
+  assert_eq(lines[1], "delete_1", "削除前は削除対象バッファの内容がプレビューに表示される")
+
+  -- プレビュー表示中に選択バッファを削除すると、次の選択行の内容へ更新される
+  picker:_on_delete()
+  assert_eq(#picker.items, 1, "削除後に一覧が1件になる")
+  assert_eq(vim.api.nvim_get_current_win(), picker_winid, "削除後もピッカーがカレントのまま")
+  assert_true(picker.preview_winid ~= nil and vim.api.nvim_win_is_valid(picker.preview_winid),
+    "削除後もプレビューが開いている")
+  lines = vim.api.nvim_buf_get_lines(picker.preview_bufnr, 0, -1, false)
+  assert_eq(lines[1], "keep_1", "削除後は次の選択行バッファの内容へプレビューが更新される")
+  assert_eq(lines[2], "keep_2", "削除後のプレビューに残りバッファの内容が表示される")
+
+  -- 最後の1件を削除するとピッカーが閉じ、プレビューも閉じる
+  local last_preview_winid = picker.preview_winid
+  local last_preview_bufnr = picker.preview_bufnr
+  picker:_on_delete()
+  assert_true(not vim.api.nvim_win_is_valid(picker_winid), "最後の1件を削除するとピッカーが閉じる")
+  assert_true(last_preview_winid == nil or not vim.api.nvim_win_is_valid(last_preview_winid),
+    "最後の1件を削除するとプレビューも閉じる")
+  assert_true(last_preview_bufnr == nil or not vim.api.nvim_buf_is_valid(last_preview_bufnr),
+    "最後の1件を削除するとプレビューバッファも破棄される")
+  assert_eq(vim.g.bufctl_preview_winid, nil, "最後の1件を削除すると preview winid がクリアされる")
+  assert_eq(vim.g.bufctl_preview_bufnr, nil, "最後の1件を削除すると preview bufnr がクリアされる")
+
+  -- 後始末: テスト用バッファ・元の listed 状態・グローバルを元に戻す
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  if vim.api.nvim_buf_is_valid(orig_buf) then
+    vim.api.nvim_win_set_buf(orig_win, orig_buf)
+  end
+  for _, bufnr in ipairs({ del_buf, keep_buf, scratch_buf }) do
+    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end
+  end
+  for bufnr, listed in pairs(saved_listed) do
+    if vim.api.nvim_buf_is_valid(bufnr) then
+      vim.api.nvim_set_option_value("buflisted", listed, { buf = bufnr })
+    end
+  end
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker のプレビュー配置計算
+----------------------------------------------------------------------
+suite("picker.lua (プレビュー配置計算)", function()
+  local Picker = require("bufctl.picker")
+
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+
+  -- ピッカーを模したフロートウィンドウを作る
+  local function make_picker_window(row, col, width, height)
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    local winid = vim.api.nvim_open_win(bufnr, false, {
+      relative = 'editor',
+      anchor = 'NW',
+      row = row,
+      col = col,
+      width = width,
+      height = height,
+      style = 'minimal',
+      border = 'none',
+      focusable = false,
+    })
+    return winid, bufnr
+  end
+
+  local function close_pair(winid, bufnr)
+    if winid and vim.api.nvim_win_is_valid(winid) then
+      vim.api.nvim_win_close(winid, true)
+    end
+    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end
+  end
+
+  -- 計算結果とピッカーウィンドウが水平方向に重ならないか確認する
+  local function assert_no_overlap(winid, geo, msg)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local cfg = vim.api.nvim_win_get_config(winid)
+    local picker_left, picker_right = pos[2], pos[2] + cfg.width
+    local preview_left, preview_right = geo.col, geo.col + geo.width
+    assert_true(preview_right <= picker_left or picker_right <= preview_left, msg)
+  end
+
+  -- 右側に十分な余白がある場合はピッカーの右隣に配置される
+  local right_width = math.min(20, math.max(1, math.floor(orig_columns / 4)))
+  local right_win, right_buf = make_picker_window(2, 2, right_width, 3)
+  local right_pos = vim.api.nvim_win_get_position(right_win)
+  local right_geo = Picker._preview_geometry(right_win, 4)
+  assert_eq(right_geo.col, right_pos[2] + right_width + 3,
+    "右側に余白がある場合はピッカーの右隣に配置される")
+  assert_true(right_geo.width <= 60, "プレビュー幅は最大60セル以内")
+  assert_true(right_geo.col + right_geo.width <= orig_columns,
+    "右隣配置でもプレビューの右端が画面内に収まる")
+  assert_no_overlap(right_win, right_geo, "右隣配置でピッカーと重ならない")
+  close_pair(right_win, right_buf)
+
+  -- 右側が狭く左側に余裕がある場合は左隣へ回る
+  local left_width = math.min(20, math.max(1, math.floor(orig_columns / 4)))
+  local left_pcol = math.max(left_width + 20, math.min(orig_columns - left_width,
+    math.floor(orig_columns * 0.6)))
+  local left_win, left_buf = make_picker_window(2, left_pcol, left_width, 3)
+  local left_geo = Picker._preview_geometry(left_win, 4)
+  assert_true(left_geo.col + left_geo.width <= left_pcol,
+    "右側が狭い場合はピッカーの左隣に配置される")
+  assert_true(left_geo.col >= 0, "左隣配置でもプレビューが画面内に収まる")
+  assert_no_overlap(left_win, left_geo, "左隣配置でピッカーと重ならない")
+  close_pair(left_win, left_buf)
+
+  -- 左右ともに狭い場合は空きの大きい側へ収まる幅で配置する
+  local wide_width = math.max(1, orig_columns - 10)
+  local narrow_win, narrow_buf = make_picker_window(2, 5, wide_width, 3)
+  local narrow_geo = Picker._preview_geometry(narrow_win, 4)
+  assert_true(narrow_geo.width >= 1, "左右ともに狭い場合も幅は最低1セル確保される")
+  assert_true(narrow_geo.col >= 0 and narrow_geo.col + narrow_geo.width <= orig_columns,
+    "左右ともに狭い場合も画面内に収まる")
+  assert_no_overlap(narrow_win, narrow_geo, "左右ともに狭い場合もピッカーと重ならない")
+  close_pair(narrow_win, narrow_buf)
+
+  -- 画面幅・行数が小さい場合もクランプされて画面内に収まる
+  vim.o.columns = 30
+  vim.o.lines = 8
+  local clamp_win, clamp_buf = make_picker_window(1, 0, 8, 2)
+  local clamp_geo = Picker._preview_geometry(clamp_win, 100)
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  assert_true(clamp_geo.height <= 8 - 2, "プレビューの高さが画面の行数に収まるようクランプされる")
+  assert_true(clamp_geo.height >= 1, "クランプ後も高さは最低1行確保される")
+  assert_true(clamp_geo.row >= 0 and clamp_geo.row + clamp_geo.height <= 8,
+    "クランプ後のプレビューが画面の行範囲に収まる")
+  assert_true(clamp_geo.width <= 30 - 2, "プレビューの幅が画面幅に収まるようクランプされる")
+  assert_true(clamp_geo.col >= 0 and clamp_geo.col + clamp_geo.width <= 30,
+    "クランプ後のプレビューが画面の列範囲に収まる")
+  assert_no_overlap(clamp_win, clamp_geo, "クランプ後もピッカーと重ならない")
+  close_pair(clamp_win, clamp_buf)
+
+  -- 後始末: 画面サイズを元に戻す
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+end)
+
+----------------------------------------------------------------------
+-- Picker のプレビュー外部クローズと孤立プレビュー掃除
+----------------------------------------------------------------------
+suite("picker.lua (プレビュー外部クローズ)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_help_winid = nil
+  vim.g.bufctl_help_bufnr = nil
+  vim.g.bufctl_preview_winid = nil
+  vim.g.bufctl_preview_bufnr = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  local test_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(test_buf, "preview_external_close.lua")
+  vim.api.nvim_buf_set_lines(test_buf, 0, -1, false, { "external_1", "external_2" })
+  vim.api.nvim_set_option_value("buflisted", true, { buf = test_buf })
+
+  -- ピッカーを開いてプレビューを表示する
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+    "外部クローズテスト用ピッカーが開く")
+  picker:_on_preview()
+  local preview_winid = picker.preview_winid
+  local preview_bufnr = picker.preview_bufnr
+  assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+    "外部クローズテスト用プレビューが開く")
+
+  -- ピッカーを外部から閉じると WinClosed autocmd でプレビューも閉じる
+  vim.api.nvim_win_close(picker_winid, true)
+  assert_true(not vim.api.nvim_win_is_valid(preview_winid),
+    "外部からピッカーを閉じるとプレビューも閉じる")
+  assert_true(not vim.api.nvim_buf_is_valid(preview_bufnr),
+    "外部からピッカーを閉じるとプレビューバッファも破棄される")
+  assert_eq(vim.g.bufctl_preview_winid, nil, "外部クローズ後に preview winid がクリアされる")
+  assert_eq(vim.g.bufctl_preview_bufnr, nil, "外部クローズ後に preview bufnr がクリアされる")
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+
+  -- プレビューバッファだけが無効になった場合も掃除され、P で作り直せる
+  local picker2 = Picker.new()
+  picker2:open()
+  local picker2_winid = picker2.winid
+  local picker2_bufnr = picker2.bufnr
+  assert_true(picker2_winid ~= nil and vim.api.nvim_win_is_valid(picker2_winid),
+    "バッファ無効テスト用ピッカーが開く")
+  picker2:_on_preview()
+  local broken_preview_winid = picker2.preview_winid
+  local broken_preview_bufnr = picker2.preview_bufnr
+  assert_true(broken_preview_winid ~= nil and vim.api.nvim_win_is_valid(broken_preview_winid),
+    "バッファ無効テスト用プレビューが開く")
+  vim.api.nvim_buf_delete(broken_preview_bufnr, { force = true })
+  assert_true(not vim.api.nvim_buf_is_valid(broken_preview_bufnr),
+    "プレビューバッファだけを無効にできる")
+  picker2:_on_preview()
+  assert_true(not vim.api.nvim_win_is_valid(broken_preview_winid),
+    "プレビューバッファが無効な場合は古いプレビューウィンドウを閉じる")
+  assert_true(picker2.preview_winid ~= nil and vim.api.nvim_win_is_valid(picker2.preview_winid),
+    "プレビューバッファ無効後も P で新しいプレビューを開ける")
+  assert_true(picker2.preview_winid ~= broken_preview_winid,
+    "プレビューが作り直される")
+  picker2:close()
+  if picker2_bufnr and vim.api.nvim_buf_is_valid(picker2_bufnr) then
+    vim.api.nvim_buf_delete(picker2_bufnr, { force = true })
+  end
+
+  -- ピッカーウィンドウが無効な状態で Picker.new() を呼ぶと孤立プレビューを破棄する
+  local orphan_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(orphan_buf, 0, -1, false, { "orphan_line" })
+  vim.api.nvim_set_option_value("bufhidden", "wipe", { buf = orphan_buf })
+  local orphan_win = vim.api.nvim_open_win(orphan_buf, false, {
+    relative = 'editor',
+    anchor = 'NW',
+    row = 2,
+    col = 2,
+    width = 12,
+    height = 1,
+    style = 'minimal',
+    border = 'none',
+    focusable = false,
+  })
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = 999999 -- 無効なピッカーウィンドウを模擬する
+  vim.g.bufctl_preview_winid = orphan_win
+  vim.g.bufctl_preview_bufnr = orphan_buf
+  local orphan_picker = Picker.new()
+  assert_true(not vim.api.nvim_win_is_valid(orphan_win),
+    "ピッカーウィンドウが無効なら Picker.new() で孤立プレビューが閉じられる")
+  assert_true(not vim.api.nvim_buf_is_valid(orphan_buf),
+    "孤立プレビューのバッファも破棄される")
+  assert_eq(orphan_picker.preview_winid, nil, "孤立プレビュー掃除後に preview_winid がクリアされる")
+  assert_eq(orphan_picker.preview_bufnr, nil, "孤立プレビュー掃除後に preview_bufnr がクリアされる")
+  assert_eq(vim.g.bufctl_preview_winid, nil, "孤立プレビュー掃除後にグローバル winid がクリアされる")
+  assert_eq(vim.g.bufctl_preview_bufnr, nil, "孤立プレビュー掃除後にグローバル bufnr がクリアされる")
+
+  -- 後始末: テスト用バッファ・設定・グローバルを元に戻す
+  if vim.api.nvim_buf_is_valid(test_buf) then
+    vim.api.nvim_buf_delete(test_buf, { force = true })
   end
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
