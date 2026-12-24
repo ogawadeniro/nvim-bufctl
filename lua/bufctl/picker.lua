@@ -15,21 +15,9 @@ local augroup = vim.api.nvim_create_augroup('bufctl', {})
 local ELLIPSIS = "…"
 
 -- 描画幅 (セル数) を統一して計測する
--- タブや全角文字も strdisplaywidth で測り、折り返しやウィンドウ幅の影響を受けないようにする
+-- タブ・全角文字・ambiwidth を考慮して strdisplaywidth で統一計測する
 local function display_width(text)
-    local win = vim.api.nvim_get_current_win()
-    local wrap = vim.api.nvim_get_option_value('wrap', { win = win })
-    if not wrap then
-        return vim.fn.strdisplaywidth(text)
-    end
-    -- 計測中だけ折り返しを無効にして、現在のウィンドウ幅で値が変わらないようにする
-    vim.api.nvim_set_option_value('wrap', false, { win = win })
-    local ok, width = pcall(vim.fn.strdisplaywidth, text)
-    vim.api.nvim_set_option_value('wrap', true, { win = win })
-    if not ok then
-        error(width)
-    end
-    return width
+    return vim.fn.strdisplaywidth(text)
 end
 
 -- 表示幅 (セル数) を超える行を '…' で末尾省略する

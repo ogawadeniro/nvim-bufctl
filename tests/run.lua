@@ -1546,10 +1546,14 @@ suite("picker.lua (キーマップヘルプ)", function()
   -- ヘルプウィンドウの幅は最長行の表示幅と一致する (余白なし・最低1セル)
   do
     local help_lines = vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false)
+    -- strdisplaywidth が現在のウィンドウ状態に影響される場合があるため、幅計測時と同じ文脈で測る
+    local current_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(picker_winid)
     local help_max = 0
     for _, line in ipairs(help_lines) do
       help_max = math.max(help_max, vim.fn.strdisplaywidth(line))
     end
+    vim.api.nvim_set_current_win(current_win)
     local help_cfg = vim.api.nvim_win_get_config(help_winid)
     assert_eq(help_cfg.width, math.max(1, help_max), "ヘルプウィンドウ幅が最長行の表示幅と一致する")
   end
