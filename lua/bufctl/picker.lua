@@ -150,11 +150,16 @@ local function preview_geometry(picker_winid)
     local total_lines = vim.o.lines
     local cfg = config.get()
     local pcfg = vim.api.nvim_win_get_config(picker_winid)
-    local ppos = vim.api.nvim_win_get_position(picker_winid)
-    -- ピッカー外枠 (ボーダー含む) の左端と幅
+    -- ピッカー外枠 (ボーダー含む) の幅を先に求める
     local pborder = border_thickness(pcfg.border)
-    local picker_left = ppos[2]
     local picker_width = (pcfg.width or 0) + pborder.left + pborder.right
+    -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
+    -- anchor と col からピッカー外枠の左端を求める
+    local picker_left = pcfg.col or 0
+    if pcfg.anchor == 'NE' or pcfg.anchor == 'SE' then
+        picker_left = picker_left - picker_width
+    end
+    picker_left = math.max(0, math.min(columns, picker_left))
     -- ピッカーの左右に残っている外枠幅 (はみ出し分は 0 として扱う)
     local left_outer = math.max(0, picker_left)
     local right_outer = math.max(0, columns - (picker_left + picker_width))
