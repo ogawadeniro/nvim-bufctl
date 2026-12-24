@@ -945,9 +945,18 @@ suite("picker.lua (ウィンドウ位置設定)", function()
 
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
+  -- テストで増えたウィンドウを後始末するため、開始時のウィンドウを記録する
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
   vim.g.bufctl_orig_guicursor = nil
@@ -967,6 +976,24 @@ suite("picker.lua (ウィンドウ位置設定)", function()
       vim.api.nvim_buf_delete(bufnr, { force = true })
     end
     return wcfg
+  end
+
+  -- anchor/row/col と幅・高さから画面内に収まるかを値ベースで確認する
+  local function assert_within_screen(wcfg, msg)
+    local left, top, right, bottom
+    if wcfg.anchor == "NW" then
+      left, top, right, bottom = wcfg.col, wcfg.row, wcfg.col + wcfg.width, wcfg.row + wcfg.height
+    elseif wcfg.anchor == "NE" then
+      left, top, right, bottom = wcfg.col - wcfg.width, wcfg.row, wcfg.col, wcfg.row + wcfg.height
+    elseif wcfg.anchor == "SW" then
+      left, top, right, bottom = wcfg.col, wcfg.row - wcfg.height, wcfg.col + wcfg.width, wcfg.row
+    elseif wcfg.anchor == "SE" then
+      left, top, right, bottom = wcfg.col - wcfg.width, wcfg.row - wcfg.height, wcfg.col, wcfg.row
+    else
+      assert_true(false, msg .. " (不明な anchor: " .. tostring(wcfg.anchor) .. ")")
+      return
+    end
+    assert_true(left >= 0 and top >= 0 and right <= vim.o.columns and bottom <= vim.o.lines, msg)
   end
 
   -- 未指定時はデフォルト位置 (左下・画面端に余白なし) に配置される
@@ -994,6 +1021,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
       assert_eq(corner_cfg.anchor, c.anchor, "position=" .. c.position .. " の anchor が一致する")
       assert_eq(corner_cfg.row, c.row, "position=" .. c.position .. " の row が一致する")
       assert_eq(corner_cfg.col, c.col, "position=" .. c.position .. " の col が一致する")
+      assert_within_screen(corner_cfg, "position=" .. c.position .. " のウィンドウが画面内に収まる")
     end
   end
 
@@ -1064,10 +1092,19 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     assert_eq(fallback.col, 0, "数値以外の col は自動配置にフォールバックする")
   end
 
-  -- 後始末: 設定・グローバルを元に戻す
+  -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      vim.api.nvim_win_close(w, true)
+    end
+  end
   config.setup({ window = { row = false, col = false, anchor = false, position = "bottom-left" } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
