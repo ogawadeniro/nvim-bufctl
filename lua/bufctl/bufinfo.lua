@@ -142,16 +142,17 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        local prefix = is_current and (ico.current .. " ") or "  "
-        -- 変更アイコンの前には区切りスペースを付与する
-        local suffix = is_modified and (" " .. ico.modified) or ""
+        -- 未カレント行は先頭に余白を付けず、カレント行だけ current アイコンとスペースを付ける
+        local prefix = is_current and (ico.current .. " ") or ""
+        -- 変更アイコンはファイル種別アイコンの左に置き、後ろに区切りスペースを付与する
+        local modified_prefix = is_modified and (ico.modified .. " ") or ""
 
         -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
-        local text = prefix .. icon .. " " .. display_name .. suffix
+        local text = prefix .. modified_prefix .. icon .. " " .. display_name
         longest = math.max(longest, #text)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
-        local icon_start = #prefix
+        local icon_start = #prefix + #modified_prefix
         local name_start = icon_start + #icon + 1
         local name_end = name_start + #display_name
 
