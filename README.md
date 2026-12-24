@@ -142,10 +142,11 @@ Calling `setup()` again rebuilds the configuration from the defaults merged with
 When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
 Icon strings should not contain leading or trailing spaces; the plugin adds
-the spacing when rendering rows. Each row begins directly with the buffer
-icon (`dir`, `term`, or `file`), followed by a single space and the buffer
-name, so the file-type icon column lines up on every row. Leading or
-trailing spaces on any icon add extra spacing.
+the spacing when rendering rows. Each row has a one-space left padding and a
+one-space right padding. After the left padding comes the buffer icon
+(`dir`, `term`, or `file`), followed by a single space and the buffer
+name, so the file-type icon column lines up on every row. `dir` is used for
+`No Name` buffers. Leading or trailing spaces on any icon add extra spacing.
 
 Buffer state is shown by styling the buffer name rather than by an extra
 icon or leading slot:
