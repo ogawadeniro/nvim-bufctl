@@ -68,11 +68,13 @@ require('bufctl').setup({
     close  = {"q", "<Esc>"}, -- Must be a table.
   },
   window = {
-    border  = 'rounded',
-    style   = 'minimal',
+    border    = 'rounded',
+    style     = 'minimal',
     relative  = 'editor',
     anchor    = 'SW',
     max_width = 80, -- Max display width in cells; longer rows end with '…'.
+    row       = nil, -- Window row; nil uses the automatic bottom placement.
+    col       = nil, -- Window column; nil uses 0.
   },
 })
 ```

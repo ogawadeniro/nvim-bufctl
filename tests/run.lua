@@ -86,6 +86,8 @@ suite("config.lua", function()
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
   assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
+  assert_eq(cfg.window.row, nil, "デフォルト window.row は nil (自動配置)")
+  assert_eq(cfg.window.col, nil, "デフォルト window.col は nil (自動配置)")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
   assert_eq(cfg.keymaps.open, "<leader>b", "デフォルト keymaps.open は <leader>b")
 
@@ -685,6 +687,71 @@ suite("picker.lua (最大幅と省略表示)", function()
   end
   vim.api.nvim_buf_delete(long_buf, { force = true })
   config.setup({ window = { max_width = 80 } })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker のウィンドウ位置設定
+----------------------------------------------------------------------
+suite("picker.lua (ウィンドウ位置設定)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  local cfg = config.get()
+  local saved_row = cfg.window.row
+  local saved_col = cfg.window.col
+
+  -- 未指定時は従来の自動配置 (最下行の2行上・左端)
+  cfg.window.row = nil
+  cfg.window.col = nil
+  local auto_picker = Picker.new()
+  auto_picker:open()
+  assert_true(auto_picker.winid ~= nil and vim.api.nvim_win_is_valid(auto_picker.winid), "未指定時にピッカーが開く")
+  if auto_picker.winid and vim.api.nvim_win_is_valid(auto_picker.winid) then
+    local wcfg = vim.api.nvim_win_get_config(auto_picker.winid)
+    assert_eq(wcfg.row, vim.opt.lines:get() - 2, "未指定時は row が画面下寄りの自動配置になる")
+    assert_eq(wcfg.col, 0, "未指定時は col が 0 になる")
+  end
+  local auto_bufnr = auto_picker.bufnr
+  auto_picker:close()
+  if auto_bufnr and vim.api.nvim_buf_is_valid(auto_bufnr) then
+    vim.api.nvim_buf_delete(auto_bufnr, { force = true })
+  end
+
+  -- row / col を指定した場合はその値が使われる
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  config.setup({ window = { row = 5, col = 10 } })
+  local fixed_picker = Picker.new()
+  fixed_picker:open()
+  assert_true(fixed_picker.winid ~= nil and vim.api.nvim_win_is_valid(fixed_picker.winid), "位置指定でもピッカーが開く")
+  if fixed_picker.winid and vim.api.nvim_win_is_valid(fixed_picker.winid) then
+    local wcfg = vim.api.nvim_win_get_config(fixed_picker.winid)
+    assert_eq(wcfg.row, 5, "指定した window.row が反映される")
+    assert_eq(wcfg.col, 10, "指定した window.col が反映される")
+  end
+  local fixed_bufnr = fixed_picker.bufnr
+  fixed_picker:close()
+  if fixed_bufnr and vim.api.nvim_buf_is_valid(fixed_bufnr) then
+    vim.api.nvim_buf_delete(fixed_bufnr, { force = true })
+  end
+
+  -- 後始末: tbl_deep_extend は nil を無視するため直接クリアして元に戻す
+  cfg.window.row = saved_row
+  cfg.window.col = saved_col
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved

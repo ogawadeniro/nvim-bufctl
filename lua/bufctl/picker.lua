@@ -180,12 +180,22 @@ function Picker:_ensure_window()
         bufnr = vim.api.nvim_create_buf(false, true)
     end
 
+    -- ウィンドウ位置は設定が数値ならそれを、未指定なら従来の自動配置を使う
+    local row = cfg.window.row
+    if type(row) ~= 'number' then
+        row = vim.opt.lines:get() - 2
+    end
+    local col = cfg.window.col
+    if type(col) ~= 'number' then
+        col = 0
+    end
+
     -- エディタ最下行に SW アンカーで配置 (リストは上に伸びる)
     local winid = vim.api.nvim_open_win(bufnr, true, {
         width = width,
         height = height,
-        col = 0,
-        row = vim.opt.lines:get() - 2,
+        col = col,
+        row = row,
         focusable = true,
         border = cfg.window.border,
         style = cfg.window.style,
