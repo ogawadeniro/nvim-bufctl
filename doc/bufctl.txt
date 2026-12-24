@@ -146,11 +146,12 @@ Keymaps in the picker float window (all configurable via
   `q` / `<Esc>`  Close the picker
 
 The keymap help (default `g?`) shows the currently configured keymaps in a
-floating window next to the picker. It also explains the styles for each
-buffer state (current, modified, terminal, No name). It is placed on the side
-with the wider remaining space (right on a tie), touching the picker's outer
-border with no gap so their borders do not overlap. If the help does not fit
-on the chosen side but fits on the other side, it is placed on the other side.
+floating window next to the picker. It also shows the style for each buffer
+state by styling its label (current, modified, terminal, No name). It is
+placed on the side with the wider remaining space (right on a tie), touching
+the picker's outer border with no gap so their borders do not overlap. If the
+help does not fit on the chosen side but fits on the other side, it is placed
+on the other side.
 Vertically it is aligned with the picker's top or bottom according to the
 picker's anchor and clamped inside the available area (excluding the tabline,
 statusline, and command line). The help height always follows its content: if
