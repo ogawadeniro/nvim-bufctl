@@ -151,9 +151,16 @@ return to the picker.
 
 The preview (default `p`) opens a focusable floating window next to the
 picker showing the contents of the selected buffer, and updates as the
-selection moves. Press `p` again in either the picker or the preview to
-close it; closing the preview while it has focus returns focus to the
-picker. Press `P` (default keymaps.preview_focus) to move focus between
+selection moves. The preview is placed on the side with the wider remaining
+space (right on a tie) and fills that space as well as the full available
+height, excluding the tabline, statusline, and command line. When the preview
+fits, the picker and the preview touch with no margin between them and their
+borders do not overlap. When the screen is too narrow or too short to fit the
+preview borders and at least one cell of content, the preview is not shown.
+Even when the buffer has fewer lines than the available height, the preview
+window keeps the full size. Press `p` again in either the picker or the
+preview to close it; closing the preview while it has focus returns focus to
+the picker. Press `P` (default keymaps.preview_focus) to move focus between
 the picker and the preview. The preview closes together with the picker.
 
 ==============================================================================

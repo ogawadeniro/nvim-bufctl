@@ -71,44 +71,139 @@ local function preview_lines(bufnr, max_lines)
     return lines
 end
 
--- プレビューウィンドウの配置を計算する
--- ピッカーの右隣を基本とし、画面幅が足りない場合は左隣へ回す
+-- タブラインの表示高さ (行) を返す。非表示なら 0
+local function tabline_height()
+    if vim.o.showtabline == 2 then
+        return 1
+    elseif vim.o.showtabline == 1 and vim.fn.tabpagenr('$') > 1 then
+        return 1
+    end
+    return 0
+end
+
+-- ステータスラインの表示高さ (行) を返す。非表示なら 0
+-- フロートウィンドウ (ピッカーなど) は表示数に数えない
+local function statusline_height()
+    local laststatus = vim.o.laststatus
+    if laststatus == 0 then
+        return 0
+    elseif laststatus == 1 then
+        -- 現在のタブページ内の非フロートウィンドウが2つ以上あるときだけ表示される
+        local count = 0
+        for _, winid in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            if vim.api.nvim_win_get_config(winid).relative == '' then
+                count = count + 1
+            end
+        end
+        return count >= 2 and 1 or 0
+    end
+    -- laststatus が 2 または 3 のときは常に表示される
+    return 1
+end
+
+-- ボーダー辺の要素が描画されるか (空文字・空の [char, hl] は描画なし)
+local function border_side_visible(side)
+    if type(side) == 'table' then
+        side = side[1]
+    end
+    return type(side) == 'string' and side ~= ''
+end
+
+-- ボーダー指定から上下左右の厚み (0 or 1) を求める
+-- 標準ボーダー名の文字列と、8/4/2/1 要素のテーブルに対応する
+-- @param border string|table|nil: ボーダー指定
+-- @return table: { top, right, bottom, left }
+local function border_thickness(border)
+    if border == nil or border == false or border == '' or border == 'none' then
+        return { top = 0, right = 0, bottom = 0, left = 0 }
+    end
+    if type(border) == 'string' then
+        -- shadow は上と左がなしで、右と下のみ影として描画される
+        if border == 'shadow' then
+            return { top = 0, right = 1, bottom = 1, left = 0 }
+        end
+        return { top = 1, right = 1, bottom = 1, left = 1 }
+    end
+    if type(border) ~= 'table' or #border == 0 then
+        return { top = 0, right = 0, bottom = 0, left = 0 }
+    end
+    -- 8要素配列: [1]左上 [2]上 [3]右上 [4]右 [5]右下 [6]下 [7]左下 [8]左
+    -- 4/2/1要素の指定は繰り返しで8要素に展開して扱う
+    local function side_at(index)
+        return border[((index - 1) % #border) + 1]
+    end
+    return {
+        top = border_side_visible(side_at(2)) and 1 or 0,
+        right = border_side_visible(side_at(4)) and 1 or 0,
+        bottom = border_side_visible(side_at(6)) and 1 or 0,
+        left = border_side_visible(side_at(8)) and 1 or 0,
+    }
+end
+
+-- ピッカーに隣接するプレビューウィンドウの配置を計算する
+-- 縦はタブライン・ステータスライン分を除いた領域いっぱい、横は残り幅いっぱい
+-- ボーダー込みでも入り切らない場合はプレビューを表示できないものとして nil を返す
 -- @param picker_winid number: ピッカーのウィンドウID
--- @param height number: プレビューの内容行数
--- @return table: { row, col, width, height }
-local function preview_geometry(picker_winid, height)
+-- @return table|nil: { row, col, width, height } (width/height はボーダーを除く内寸)。入り切らなければ nil
+local function preview_geometry(picker_winid)
     local columns = vim.o.columns
     local total_lines = vim.o.lines
+    local cfg = config.get()
     local pcfg = vim.api.nvim_win_get_config(picker_winid)
-    local ppos = vim.api.nvim_win_get_position(picker_winid)
-    local prow, pcol = ppos[1], ppos[2]
-    local pwidth = pcfg.width
-    -- ボーダーと余白の分を確保する
-    local gap = 2
-    local max_height = math.max(1, total_lines - 2)
-    height = math.max(1, math.min(height, max_height))
-    local max_width = 60
-    local right_col = pcol + pwidth + gap + 1
-    local right_space = columns - right_col - 1
-    local left_space = pcol - gap
-    local width, col
-    if right_space >= 10 then
-        width = math.min(max_width, right_space)
-        col = right_col
-    elseif left_space >= 10 then
-        width = math.min(max_width, left_space)
-        col = math.max(0, pcol - width - gap)
-    elseif right_space >= left_space then
-        width = math.min(max_width, math.max(1, right_space))
-        col = right_col
+    -- ピッカー外枠 (ボーダー含む) の幅を先に求める
+    local pborder = border_thickness(pcfg.border)
+    local picker_width = (pcfg.width or 0) + pborder.left + pborder.right
+    -- ピッカー外枠の左端を求める
+    local picker_left
+    if pcfg.relative == 'editor' then
+        -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
+        -- anchor と col からピッカー外枠の左端を求める
+        picker_left = pcfg.col or 0
+        if pcfg.anchor == 'NE' or pcfg.anchor == 'SE' then
+            picker_left = picker_left - picker_width
+        end
     else
-        width = math.min(max_width, math.max(1, left_space))
-        col = math.max(0, pcol - width - gap)
+        -- 'editor' 以外では col が画面の絶対座標ではないため、
+        -- ボーダー外枠基準の絶対座標を返す nvim_win_get_position を使う
+        local ppos = vim.api.nvim_win_get_position(picker_winid)
+        picker_left = ppos[2]
     end
-    width = math.max(1, math.min(width, math.max(1, columns - 2)))
-    col = math.max(0, math.min(col, math.max(0, columns - width - 1)))
-    local row = math.max(0, math.min(prow, math.max(0, total_lines - height - 2)))
-    return { row = row, col = col, width = width, height = height }
+    -- ピッカー幅が画面幅を超える場合も含め、Neovim の実際の配置と同じく
+    -- 画面内に収まる左端へクランプする (右隅配置で端末を縮小した場合に備える)
+    picker_left = math.max(0, math.min(columns - picker_width, picker_left))
+    -- ピッカーの左右に残っている外枠幅 (はみ出し分は 0 として扱う)
+    local left_outer = math.max(0, picker_left)
+    local right_outer = math.max(0, columns - (picker_left + picker_width))
+    -- プレビューのボーダー厚み
+    local vborder = border_thickness(cfg.window.border)
+    -- 縦方向はタブライン・ステータスライン分を除いた利用可能領域いっぱい
+    local top = tabline_height()
+    local bottom = total_lines - vim.o.cmdheight - statusline_height()
+    local outer_height = bottom - top
+    -- 縦がボーダーと最低1セルの内寸に満たなければ表示できない
+    if outer_height < vborder.top + vborder.bottom + 1 then
+        return nil
+    end
+    -- 残り幅が広い側に配置する (同数なら右)
+    local outer_left, outer_width
+    if right_outer >= left_outer then
+        outer_left = picker_left + picker_width
+        outer_width = right_outer
+    else
+        outer_left = 0
+        outer_width = left_outer
+    end
+    -- 横がボーダーと最低1セルの内寸に満たなければ表示できない
+    if outer_width < vborder.left + vborder.right + 1 then
+        return nil
+    end
+    -- 外枠からボーダーの厚みを除いた内寸を返す
+    return {
+        row = top,
+        col = outer_left,
+        width = outer_width - vborder.left - vborder.right,
+        height = outer_height - vborder.top - vborder.bottom,
+    }
 end
 
 -- テストから配置計算を検証できるよう内部関数として公開する
@@ -308,6 +403,8 @@ function Picker:open()
     self:_apply_highlights()
     self:_setup_keymaps()
     self:_setup_cursor()
+    -- プレビュー表示中の再オープンでも内容と位置を最新化する
+    self:_update_preview()
 end
 
 -- ピッカーを閉じ、カーソル表示を元に戻す
@@ -416,36 +513,6 @@ end
 
 -- nvim_open_win が受け付ける anchor の値
 local VALID_ANCHORS = { NW = true, NE = true, SW = true, SE = true }
-
--- タブラインの表示高さ (行) を返す。非表示なら 0
-local function tabline_height()
-    if vim.o.showtabline == 2 then
-        return 1
-    elseif vim.o.showtabline == 1 and vim.fn.tabpagenr('$') > 1 then
-        return 1
-    end
-    return 0
-end
-
--- ステータスラインの表示高さ (行) を返す。非表示なら 0
--- フロートウィンドウ (ピッカーなど) は表示数に数えない
-local function statusline_height()
-    local laststatus = vim.o.laststatus
-    if laststatus == 0 then
-        return 0
-    elseif laststatus == 1 then
-        -- 現在のタブページ内の非フロートウィンドウが2つ以上あるときだけ表示される
-        local count = 0
-        for _, winid in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-            if vim.api.nvim_win_get_config(winid).relative == '' then
-                count = count + 1
-            end
-        end
-        return count >= 2 and 1 or 0
-    end
-    -- laststatus が 2 または 3 のときは常に表示される
-    return 1
-end
 
 -- 設定と画面の装飾 (タブライン・ステータスライン) からウィンドウ位置を算出する
 -- position 由来の不正値は bottom-left にフォールバックする
@@ -834,9 +901,14 @@ function Picker:_render_preview(item)
     if not (self.preview_winid and self.preview_bufnr) then
         return
     end
-    local max_rows = math.min(200, math.max(1, vim.o.lines - 4))
-    local lines = preview_lines(item.bufnr, max_rows)
-    local geo = preview_geometry(self.winid, #lines)
+    -- 画面いっぱいの高さを先に求め、その分だけ内容を取得する
+    local geo = preview_geometry(self.winid)
+    if not geo then
+        -- 画面が狭く収まらない場合は既存のプレビューを閉じて整合を保つ
+        self:_close_preview()
+        return
+    end
+    local lines = preview_lines(item.bufnr, geo.height)
 
     vim.api.nvim_set_option_value('modifiable', true, { buf = self.preview_bufnr })
     vim.api.nvim_set_option_value('readonly', false, { buf = self.preview_bufnr })
@@ -850,13 +922,16 @@ function Picker:_render_preview(item)
         pcall(vim.api.nvim_set_option_value, 'filetype', ft, { buf = self.preview_bufnr })
     end
 
-    -- 内容行数に合わせて高さと配置を更新する
+    -- 内容が少なくてもプレビュー領域いっぱいの高さを維持し、位置・サイズ・ボーダーを最新化する
+    -- ボーダーも設定に合わせて更新し、geometry の計算と実ウィンドウの厚みを一致させる
     pcall(vim.api.nvim_win_set_config, self.preview_winid, {
         relative = 'editor',
+        anchor = 'NW',
         row = geo.row,
         col = geo.col,
         width = geo.width,
         height = geo.height,
+        border = config.get().window.border,
     })
     -- 再表示やキー変更時にもプレビュー側のフォーカスキーを最新にする
     self:_setup_preview_keymaps()
@@ -897,9 +972,12 @@ function Picker:_on_preview()
         return
     end
 
-    local max_rows = math.min(200, math.max(1, vim.o.lines - 4))
-    local lines = preview_lines(item.bufnr, max_rows)
-    local geo = preview_geometry(self.winid, #lines)
+    -- 画面いっぱいの高さを先に求め、収まらなければ開かない
+    local geo = preview_geometry(self.winid)
+    if not geo then
+        return
+    end
+    local lines = preview_lines(item.bufnr, geo.height)
 
     -- プレビュー用のスクラッチバッファを作成する
     local bufnr = vim.api.nvim_create_buf(false, true)

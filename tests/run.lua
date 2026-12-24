@@ -1988,6 +1988,8 @@ suite("picker.lua (バッファプレビュー)", function()
   local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
@@ -1997,6 +1999,20 @@ suite("picker.lua (バッファプレビュー)", function()
   vim.g.bufctl_preview_winid = nil
   vim.g.bufctl_preview_bufnr = nil
   vim.g.bufctl_orig_guicursor = nil
+  -- テスト前から存在するウィンドウ・バッファを記録し、後始末で差分だけ閉じる
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  local function run_tests()
+  -- 余白検証を決定的にするためタブライン・ステータスラインを非表示にする
+  vim.o.showtabline = 0
+  vim.o.laststatus = 0
 
   -- プレビュー対象のバッファを用意する
   local buf_a = vim.api.nvim_create_buf(true, false)
@@ -2089,14 +2105,26 @@ suite("picker.lua (バッファプレビュー)", function()
     if preview_winid and vim.api.nvim_win_is_valid(preview_winid) then
       local wcfg = vim.api.nvim_win_get_config(preview_winid)
       assert_eq(wcfg.focusable, true, "プレビューウィンドウは focusable=true")
-      -- ピッカーとプレビューが水平方向に重ならないことを確認する
+      assert_eq(wcfg.anchor, "NW", "プレビューウィンドウは anchor=NW で配置される")
+      -- ピッカーとプレビューの外枠 (ボーダー含む) が重ならず隣接することを確認する
       local pcfg = vim.api.nvim_win_get_config(picker_winid)
       local ppos = vim.api.nvim_win_get_position(picker_winid)
       local pv_pos = vim.api.nvim_win_get_position(preview_winid)
-      local picker_left, picker_right = ppos[2], ppos[2] + pcfg.width
-      local preview_left, preview_right = pv_pos[2], pv_pos[2] + wcfg.width
-      assert_true(preview_right <= picker_left or picker_right <= preview_left,
-        "プレビューウィンドウがピッカーと重ならない")
+      -- rounded ボーダーは左右上下とも1セル
+      local picker_left, picker_right = ppos[2], ppos[2] + pcfg.width + 2
+      local preview_left, preview_right = pv_pos[2], pv_pos[2] + wcfg.width + 2
+      assert_eq(preview_left, picker_right,
+        "ピッカーが左側ならプレビュー外枠が隙間なく右隣に隣接する")
+      assert_true(preview_left >= picker_right,
+        "プレビュー外枠がピッカー外枠と重ならない")
+      assert_eq(preview_right, vim.o.columns,
+        "プレビューが画面右端まで残り幅いっぱいに広がる")
+      -- 縦方向は内容が短くても利用可能領域いっぱいの高さを維持する
+      assert_eq(pv_pos[1], 0, "showtabline=0 ではプレビュー外枠が画面の上端に密着する")
+      assert_eq(wcfg.height + 2, vim.o.lines - vim.o.cmdheight,
+        "laststatus=0 ではプレビュー外枠がコマンドライン直前まで広がる")
+      assert_true(wcfg.height > #preview_content(picker),
+        "内容行数より短くてもプレビューは利用可能領域いっぱいの高さになる")
     end
     if preview_bufnr and vim.api.nvim_buf_is_valid(preview_bufnr) then
       assert_eq(vim.api.nvim_get_option_value("modifiable", { buf = preview_bufnr }), false,
@@ -2342,13 +2370,24 @@ suite("picker.lua (バッファプレビュー)", function()
     vim.api.nvim_buf_delete(focus_bufnr, { force = true })
   end
 
-  -- 後始末: テスト用バッファ・設定・グローバルを元に戻す
-  for _, bufnr in ipairs({ term_buf, unloaded_buf, empty_buf, buf_b, buf_a, picker_bufnr }) do
-    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
-      vim.api.nvim_buf_delete(bufnr, { force = true })
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからテスト用バッファ・設定・グローバルを元に戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
     end
   end
   config.setup({})
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
   vim.g.bufctl_pre_winid = orig_pre_winid
@@ -2358,7 +2397,12 @@ suite("picker.lua (バッファプレビュー)", function()
   vim.g.bufctl_preview_bufnr = orig_preview_bufnr
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
-  vim.fn.win_gotoid(orig_win)
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
 end)
 
 ----------------------------------------------------------------------
@@ -2500,13 +2544,19 @@ end)
 ----------------------------------------------------------------------
 suite("picker.lua (プレビュー配置計算)", function()
   local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
 
   local orig_columns = vim.o.columns
   local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local created_wins = {}
+  local created_bufs = {}
 
   -- ピッカーを模したフロートウィンドウを作る
-  local function make_picker_window(row, col, width, height)
+  local function make_picker_window(row, col, width, height, border)
     local bufnr = vim.api.nvim_create_buf(false, true)
+    table.insert(created_bufs, bufnr)
     local winid = vim.api.nvim_open_win(bufnr, false, {
       relative = 'editor',
       anchor = 'NW',
@@ -2515,9 +2565,29 @@ suite("picker.lua (プレビュー配置計算)", function()
       width = width,
       height = height,
       style = 'minimal',
-      border = 'none',
+      border = border or 'none',
       focusable = false,
     })
+    table.insert(created_wins, winid)
+    return winid, bufnr
+  end
+
+  -- 計算結果から実際のプレビューウィンドウを開く
+  local function open_preview_window(geo, border)
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    table.insert(created_bufs, bufnr)
+    local winid = vim.api.nvim_open_win(bufnr, false, {
+      relative = 'editor',
+      anchor = 'NW',
+      row = geo.row,
+      col = geo.col,
+      width = geo.width,
+      height = geo.height,
+      style = 'minimal',
+      border = border,
+      focusable = false,
+    })
+    table.insert(created_wins, winid)
     return winid, bufnr
   end
 
@@ -2530,70 +2600,1105 @@ suite("picker.lua (プレビュー配置計算)", function()
     end
   end
 
-  -- 計算結果とピッカーウィンドウが水平方向に重ならないか確認する
-  local function assert_no_overlap(winid, geo, msg)
+  -- 実ウィンドウの外枠 (ボーダー含む) を実際の配置とボーダーから求める
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
-    local cfg = vim.api.nvim_win_get_config(winid)
-    local picker_left, picker_right = pos[2], pos[2] + cfg.width
-    local preview_left, preview_right = geo.col, geo.col + geo.width
-    assert_true(preview_right <= picker_left or picker_right <= preview_left, msg)
+    local top, right, bottom, left = 0, 0, 0, 0
+    -- nvim_win_get_config の border は 'none' か8要素配列
+    if type(wcfg.border) == "table" then
+      local function visible(side)
+        if type(side) == "table" then
+          side = side[1]
+        end
+        return type(side) == "string" and side ~= ""
+      end
+      top = visible(wcfg.border[2]) and 1 or 0
+      right = visible(wcfg.border[4]) and 1 or 0
+      bottom = visible(wcfg.border[6]) and 1 or 0
+      left = visible(wcfg.border[8]) and 1 or 0
+    end
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + left + right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + top + bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
   end
 
-  -- 右側に十分な余白がある場合はピッカーの右隣に配置される
-  local right_width = math.min(20, math.max(1, math.floor(orig_columns / 4)))
-  local right_win, right_buf = make_picker_window(2, 2, right_width, 3)
-  local right_pos = vim.api.nvim_win_get_position(right_win)
-  local right_geo = Picker._preview_geometry(right_win, 4)
-  assert_eq(right_geo.col, right_pos[2] + right_width + 3,
-    "右側に余白がある場合はピッカーの右隣に配置される")
-  assert_true(right_geo.width <= 60, "プレビュー幅は最大60セル以内")
-  assert_true(right_geo.col + right_geo.width <= orig_columns,
-    "右隣配置でもプレビューの右端が画面内に収まる")
-  assert_no_overlap(right_win, right_geo, "右隣配置でピッカーと重ならない")
-  close_pair(right_win, right_buf)
+  local function run_tests()
+    -- テストを決定的にするため画面サイズと余白を明示する
+    config.setup({ window = { border = 'rounded' } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
 
-  -- 右側が狭く左側に余裕がある場合は左隣へ回る
-  local left_width = math.min(20, math.max(1, math.floor(orig_columns / 4)))
-  local left_pcol = math.max(left_width + 20, math.min(orig_columns - left_width,
-    math.floor(orig_columns * 0.6)))
-  local left_win, left_buf = make_picker_window(2, left_pcol, left_width, 3)
-  local left_geo = Picker._preview_geometry(left_win, 4)
-  assert_true(left_geo.col + left_geo.width <= left_pcol,
-    "右側が狭い場合はピッカーの左隣に配置される")
-  assert_true(left_geo.col >= 0, "左隣配置でもプレビューが画面内に収まる")
-  assert_no_overlap(left_win, left_geo, "左隣配置でピッカーと重ならない")
-  close_pair(left_win, left_buf)
+    -- ピッカーが左側なら右隣に隙間なく配置し、残り幅いっぱいまで広がる
+    local right_win, right_buf = make_picker_window(3, 2, 12, 4, 'rounded')
+    local right_pbox = window_outer_box(right_win)
+    local right_geo = Picker._preview_geometry(right_win)
+    assert_true(right_geo ~= nil, "収まる画面ではプレビュー配置が計算できる")
+    if right_geo then
+      local pwin, pbuf = open_preview_window(right_geo, 'rounded')
+      local vbox = window_outer_box(pwin)
+      assert_eq(vbox.left, right_pbox.right,
+        "ピッカーが左側なら実際のプレビュー外枠が隙間なく右隣に隣接する")
+      assert_true(vbox.left >= right_pbox.right, "右隣配置でピッカー外枠と重ならない")
+      assert_eq(vbox.right, 80, "実際のプレビューが画面右端まで残り幅いっぱいに広がる")
+      assert_true(right_geo.width > 60, "プレビュー幅は最大60セルに制限されない")
+      assert_eq(vbox.top, 0, "showtabline=0 では実際のプレビュー外枠の上端が 0 になる")
+      assert_eq(vbox.bottom, 24 - vim.o.cmdheight,
+        "laststatus=0 では実際のプレビュー外枠の下端がコマンドライン直前になる")
+      assert_eq(vbox.height, right_geo.height, "実際のプレビュー内寸の高さが geometry と一致する")
+      assert_eq(vbox.width, right_geo.width, "実際のプレビュー内寸の幅が geometry と一致する")
+      close_pair(pwin, pbuf)
+    end
+    close_pair(right_win, right_buf)
 
-  -- 左右ともに狭い場合は空きの大きい側へ収まる幅で配置する
-  local wide_width = math.max(1, orig_columns - 10)
-  local narrow_win, narrow_buf = make_picker_window(2, 5, wide_width, 3)
-  local narrow_geo = Picker._preview_geometry(narrow_win, 4)
-  assert_true(narrow_geo.width >= 1, "左右ともに狭い場合も幅は最低1セル確保される")
-  assert_true(narrow_geo.col >= 0 and narrow_geo.col + narrow_geo.width <= orig_columns,
-    "左右ともに狭い場合も画面内に収まる")
-  assert_no_overlap(narrow_win, narrow_geo, "左右ともに狭い場合もピッカーと重ならない")
-  close_pair(narrow_win, narrow_buf)
+    -- ピッカーが右側なら左隣に隙間なく配置し、画面左端から残り幅いっぱいまで広がる
+    local left_win, left_buf = make_picker_window(3, 64, 12, 4, 'rounded')
+    local left_pbox = window_outer_box(left_win)
+    local left_geo = Picker._preview_geometry(left_win)
+    assert_true(left_geo ~= nil, "ピッカーが右側でもプレビュー配置が計算できる")
+    if left_geo then
+      local pwin, pbuf = open_preview_window(left_geo, 'rounded')
+      local vbox = window_outer_box(pwin)
+      assert_eq(vbox.right, left_pbox.left,
+        "ピッカーが右側なら実際のプレビュー外枠が隙間なく左隣に隣接する")
+      assert_true(vbox.right <= left_pbox.left, "左隣配置でもピッカー外枠と重ならない")
+      assert_eq(vbox.left, 0, "実際のプレビューが画面左端まで残り幅いっぱいに広がる")
+      assert_eq(vbox.top, 0, "左隣配置でも実際のプレビュー外枠の上端が 0 になる")
+      assert_eq(vbox.bottom, 24 - vim.o.cmdheight,
+        "左隣配置でも実際のプレビュー外枠の下端がコマンドライン直前になる")
+      close_pair(pwin, pbuf)
+    end
+    close_pair(left_win, left_buf)
 
-  -- 画面幅・行数が小さい場合もクランプされて画面内に収まる
-  vim.o.columns = 30
-  vim.o.lines = 8
-  local clamp_win, clamp_buf = make_picker_window(1, 0, 8, 2)
-  local clamp_geo = Picker._preview_geometry(clamp_win, 100)
+    -- 左右の残り幅が同数なら右側に配置される
+    local tie_win, tie_buf = make_picker_window(3, 35, 8, 4, 'rounded')
+    local tie_pbox = window_outer_box(tie_win)
+    local tie_geo = Picker._preview_geometry(tie_win)
+    assert_true(tie_geo ~= nil, "左右同数の画面でもプレビュー配置が計算できる")
+    if tie_geo then
+      local pwin, pbuf = open_preview_window(tie_geo, 'rounded')
+      local vbox = window_outer_box(pwin)
+      assert_eq(vbox.left, tie_pbox.right, "左右の残り幅が同数なら右隣に配置される")
+      close_pair(pwin, pbuf)
+    end
+    close_pair(tie_win, tie_buf)
+
+    -- タブライン・ステータスライン表示時はその分内側に収まり、重ならない
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    local margin_win, margin_buf = make_picker_window(3, 2, 12, 4, 'rounded')
+    local margin_pbox = window_outer_box(margin_win)
+    local margin_geo = Picker._preview_geometry(margin_win)
+    assert_true(margin_geo ~= nil, "余白表示時もプレビュー配置が計算できる")
+    if margin_geo then
+      local pwin, pbuf = open_preview_window(margin_geo, 'rounded')
+      local vbox = window_outer_box(pwin)
+      assert_eq(vbox.top, 1, "タブライン表示時は実際のプレビュー外枠の上端が 1 になる")
+      assert_true(vbox.top >= 1, "プレビュー外枠がタブライン行に重ならない")
+      assert_eq(vbox.bottom, 24 - vim.o.cmdheight - 1,
+        "ステータスライン表示時は実際のプレビュー外枠の下端がステータスラインの直前になる")
+      assert_true(vbox.bottom <= 24 - vim.o.cmdheight - 1,
+        "プレビュー外枠がステータスライン・コマンドライン行に重ならない")
+      assert_eq(vbox.left, margin_pbox.right, "余白表示時もピッカー外枠に隣接する")
+      assert_eq(vbox.right, 80, "余白表示時も残り幅いっぱいに広がる")
+      assert_eq(vbox.height, margin_geo.height, "余白表示時の高さが geometry と一致する")
+      close_pair(pwin, pbuf)
+    end
+    close_pair(margin_win, margin_buf)
+
+    -- 各ボーダー種別で実際にプレビューウィンドウを開いて配置を検証する
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    local border_cases = {
+      { name = "rounded", border = "rounded" },
+      { name = "single", border = "single" },
+      { name = "double", border = "double" },
+      { name = "solid", border = "solid" },
+      { name = "shadow", border = "shadow" },
+      { name = "none", border = "none" },
+      -- 上・下・左は表示、右だけ空の混在テーブル
+      { name = "mixed", border = { " ", "─", " ", " ", " ", "─", " ", "│" } },
+      -- 右辺だけ厚み0 ("") の左右非対称な混在テーブル
+      { name = "mixed-right-empty", border = { " ", "─", " ", "", " ", "─", " ", "│" } },
+    }
+    local border_win, border_buf = make_picker_window(3, 2, 12, 4, 'rounded')
+    local border_pbox = window_outer_box(border_win)
+    for _, case in ipairs(border_cases) do
+      config.setup({ window = { border = case.border } })
+      local geo = Picker._preview_geometry(border_win)
+      assert_true(geo ~= nil, case.name .. " ボーダーでもプレビュー配置が計算できる")
+      if geo then
+        local pwin, pbuf = open_preview_window(geo, case.border)
+        local vbox = window_outer_box(pwin)
+        assert_true(vbox.left >= border_pbox.right,
+          case.name .. " ボーダーで実際のプレビュー外枠がピッカー外枠と重ならない")
+        assert_eq(vbox.left, border_pbox.right,
+          case.name .. " ボーダーで実際のプレビュー外枠が隙間なく隣接する")
+        assert_eq(vbox.right, 80, case.name .. " ボーダーで画面右端まで残り幅いっぱいになる")
+        assert_eq(vbox.top, 1, case.name .. " ボーダーでタブラインの直下に収まる")
+        assert_eq(vbox.bottom, 24 - vim.o.cmdheight - 1,
+          case.name .. " ボーダーでステータスラインの直前に収まる")
+        assert_true(vbox.right <= 80 and vbox.bottom <= 24,
+          case.name .. " ボーダーで実際のプレビューが画面内に収まる")
+        assert_eq(vbox.width, geo.width, case.name .. " ボーダーで内寸の幅が geometry と一致する")
+        assert_eq(vbox.height, geo.height, case.name .. " ボーダーで内寸の高さが geometry と一致する")
+        close_pair(pwin, pbuf)
+      end
+    end
+    close_pair(border_win, border_buf)
+
+    -- ピッカーもプレビューもボーダーなしで隙間・干渉なく配置できる
+    config.setup({ window = { border = 'none' } })
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local none_win, none_buf = make_picker_window(2, 2, 10, 3, 'none')
+    local none_pbox = window_outer_box(none_win)
+    local none_geo = Picker._preview_geometry(none_win)
+    assert_true(none_geo ~= nil, "ボーダーなしでもプレビュー配置が計算できる")
+    if none_geo then
+      local pwin, pbuf = open_preview_window(none_geo, 'none')
+      local vbox = window_outer_box(pwin)
+      assert_eq(vbox.left, none_pbox.right,
+        "ボーダーなしでも実際のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+      assert_true(vbox.left >= none_pbox.right, "ボーダーなしでもピッカー外枠と重ならない")
+      assert_eq(vbox.right, 80, "ボーダーなしでも画面右端まで残り幅いっぱいに広がる")
+      assert_eq(vbox.top, 0, "ボーダーなしでも実際のプレビュー外枠が上端に密着する")
+      assert_eq(vbox.bottom, 24 - vim.o.cmdheight,
+        "ボーダーなしでもコマンドライン直前まで高さいっぱいに広がる")
+      close_pair(pwin, pbuf)
+    end
+    close_pair(none_win, none_buf)
+
+    -- 残り幅がちょうどボーダーと1セルの内寸なら表示できる
+    config.setup({ window = { border = 'rounded' } })
+    local edge_win, edge_buf = make_picker_window(1, 0, 77, 2, 'none')
+    local edge_geo = Picker._preview_geometry(edge_win)
+    assert_true(edge_geo ~= nil, "残り幅がボーダーと1セルの内寸ならプレビュー配置を返す")
+    if edge_geo then
+      assert_eq(edge_geo.width, 1, "最小の内寸幅は1セルになる")
+      assert_eq(edge_geo.col, 77, "最小の内寸幅でもピッカー外枠の右端に隣接する")
+      local pwin, pbuf = open_preview_window(edge_geo, 'rounded')
+      local vbox = window_outer_box(pwin)
+      assert_eq(vbox.right, 80, "最小の内寸幅でもプレビュー外枠が画面内に収まる")
+      assert_eq(vbox.left, 77, "最小の内寸幅でもピッカー外枠と重ならない")
+      close_pair(pwin, pbuf)
+    end
+    close_pair(edge_win, edge_buf)
+
+    -- 残り幅がボーダー分に満たない狭い画面では nil を返す
+    vim.o.columns = 12
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local narrow_win, narrow_buf = make_picker_window(1, 0, 10, 2, 'none')
+    local narrow_geo = Picker._preview_geometry(narrow_win)
+    assert_eq(narrow_geo, nil,
+      "右側の残り幅がボーダー分に満たない場合はプレビュー配置が nil になる")
+    close_pair(narrow_win, narrow_buf)
+
+    local left_narrow_win, left_narrow_buf = make_picker_window(1, 2, 10, 2, 'none')
+    local left_narrow_geo = Picker._preview_geometry(left_narrow_win)
+    assert_eq(left_narrow_geo, nil,
+      "左側の残り幅がボーダー分に満たない場合もプレビュー配置が nil になる")
+    close_pair(left_narrow_win, left_narrow_buf)
+
+    -- 利用可能な高さがボーダー分に満たない画面では nil を返す
+    vim.o.columns = 80
+    vim.o.lines = 4
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    local short_win, short_buf = make_picker_window(0, 2, 10, 1, 'none')
+    local short_geo = Picker._preview_geometry(short_win)
+    assert_eq(short_geo, nil,
+      "利用可能な高さがボーダー分に満たない場合はプレビュー配置が nil になる")
+    close_pair(short_win, short_buf)
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからバッファを削除し、画面設定を元に戻す
+  for _, w in ipairs(created_wins) do
+    if vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(created_bufs) do
+    if vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
   vim.o.columns = orig_columns
   vim.o.lines = orig_lines
-  assert_true(clamp_geo.height <= 8 - 2, "プレビューの高さが画面の行数に収まるようクランプされる")
-  assert_true(clamp_geo.height >= 1, "クランプ後も高さは最低1行確保される")
-  assert_true(clamp_geo.row >= 0 and clamp_geo.row + clamp_geo.height <= 8,
-    "クランプ後のプレビューが画面の行範囲に収まる")
-  assert_true(clamp_geo.width <= 30 - 2, "プレビューの幅が画面幅に収まるようクランプされる")
-  assert_true(clamp_geo.col >= 0 and clamp_geo.col + clamp_geo.width <= 30,
-    "クランプ後のプレビューが画面の列範囲に収まる")
-  assert_no_overlap(clamp_win, clamp_geo, "クランプ後もピッカーと重ならない")
-  close_pair(clamp_win, clamp_buf)
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  if not ok then
+    error(err, 0)
+  end
+end)
 
-  -- 後始末: 画面サイズを元に戻す
+----------------------------------------------------------------------
+-- Picker のプレビューの余白追従とボーダー同期
+----------------------------------------------------------------------
+suite("picker.lua (プレビューの余白追従)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  -- 実ウィンドウの外枠 (ボーダー含む) を実際の配置とボーダーから求める
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local top, right, bottom, left = 0, 0, 0, 0
+    if type(wcfg.border) == "table" then
+      local function visible(side)
+        if type(side) == "table" then
+          side = side[1]
+        end
+        return type(side) == "string" and side ~= ""
+      end
+      top = visible(wcfg.border[2]) and 1 or 0
+      right = visible(wcfg.border[4]) and 1 or 0
+      bottom = visible(wcfg.border[6]) and 1 or 0
+      left = visible(wcfg.border[8]) and 1 or 0
+    end
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + left + right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + top + bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
+  end
+
+  local function run_tests()
+    config.setup({ window = { border = 'rounded' } })
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    vim.g.bufctl_help_winid = nil
+    vim.g.bufctl_help_bufnr = nil
+    vim.g.bufctl_preview_winid = nil
+    vim.g.bufctl_preview_bufnr = nil
+    vim.g.bufctl_orig_guicursor = nil
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    -- プレビュー対象のバッファを用意する
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "preview_margin_target.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "margin_1", "margin_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    local picker_bufnr = picker.bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "余白追従テスト用ピッカーが開く")
+
+    -- 対象バッファの行を探して選択する
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+      end
+    end
+    assert_true(target_row ~= nil, "余白追従の対象バッファが一覧に含まれる")
+
+    if picker_winid and vim.api.nvim_win_is_valid(picker_winid) and target_row then
+      vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+      picker:_on_preview()
+      local preview_winid = picker.preview_winid
+      assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+        "プレビューが開く")
+
+      if preview_winid and vim.api.nvim_win_is_valid(preview_winid) then
+        local pbox = window_outer_box(picker_winid)
+        local before = window_outer_box(preview_winid)
+        assert_eq(before.top, 0, "showtabline=0 ではプレビュー外枠の上端が 0 になる")
+        assert_eq(before.bottom, vim.o.lines - vim.o.cmdheight,
+          "laststatus=0 ではプレビュー外枠の下端がコマンドライン直前になる")
+        assert_eq(before.left, pbox.right, "プレビュー外枠がピッカー外枠に隣接する")
+        assert_eq(before.right, vim.o.columns, "プレビュー外枠が画面右端まで残り幅いっぱいに広がる")
+
+        -- タブライン・ステータスラインを表示するとカーソル移動で追従する
+        vim.o.showtabline = 2
+        vim.o.laststatus = 2
+        vim.api.nvim_exec_autocmds("CursorMoved", { buffer = picker_bufnr })
+        local after_move = window_outer_box(preview_winid)
+        assert_eq(after_move.top, 1,
+          "showtabline=2 にするとカーソル移動でプレビュー外枠の上端が 1 行下がる")
+        assert_eq(after_move.bottom, vim.o.lines - vim.o.cmdheight - 1,
+          "laststatus=2 にするとカーソル移動でプレビュー外枠の下端がステータスラインの直前になる")
+        assert_eq(after_move.left, pbox.right, "余白変更後もピッカー外枠に隣接する")
+        assert_eq(after_move.right, vim.o.columns, "余白変更後も画面右端まで残り幅いっぱいに広がる")
+        assert_true(after_move.height < before.height,
+          "余白が増えるとプレビューの高さがその分縮む")
+
+        -- 余白を戻してピッカーを再表示する経路でも最新の余白に追従する
+        vim.o.showtabline = 0
+        vim.o.laststatus = 0
+        vim.fn.win_gotoid(orig_win)
+        local reopened = Picker.new()
+        reopened:open()
+        assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+          "再表示で既存のピッカーへフォーカスが戻る")
+        local after_reopen = window_outer_box(preview_winid)
+        assert_eq(after_reopen.top, 0,
+          "再表示時にも showtabline=0 に合わせてプレビュー外枠の上端が更新される")
+        assert_eq(after_reopen.bottom, vim.o.lines - vim.o.cmdheight,
+          "再表示時にも laststatus=0 に合わせてプレビュー外枠の下端が更新される")
+        assert_eq(after_reopen.left, pbox.right,
+          "再表示時にもプレビュー外枠がピッカー外枠に隣接する")
+        assert_eq(after_reopen.right, vim.o.columns,
+          "再表示時にもプレビュー外枠が画面右端まで残り幅いっぱいに広がる")
+        assert_eq(after_reopen.height, before.height,
+          "再表示時のプレビュー高さが元の利用可能領域と同じになる")
+
+        -- setup() でボーダーを変えてカーソル移動すると実ウィンドウのボーダーも追従する
+        config.setup({ window = { border = 'shadow' } })
+        vim.api.nvim_exec_autocmds("CursorMoved", { buffer = picker_bufnr })
+        local shadow_cfg = vim.api.nvim_win_get_config(preview_winid)
+        assert_true(type(shadow_cfg.border) == "table"
+          and shadow_cfg.border[2] == "" and shadow_cfg.border[8] == "",
+          "setup() 後のカーソル移動でプレビューのボーダーが shadow に更新される")
+        local after_shadow = window_outer_box(preview_winid)
+        assert_eq(after_shadow.left, pbox.right,
+          "shadow 変更後もプレビュー外枠がピッカー外枠に隙間なく隣接する")
+        assert_eq(after_shadow.right, vim.o.columns,
+          "shadow 変更後もプレビュー外枠が画面右端まで残り幅いっぱいに広がる")
+        assert_eq(after_shadow.top, 0, "shadow 変更後もプレビュー外枠の上端が 0 になる")
+        assert_eq(after_shadow.bottom, vim.o.lines - vim.o.cmdheight,
+          "shadow 変更後もプレビュー外枠の下端がコマンドライン直前になる")
+        assert_eq(after_shadow.width, shadow_cfg.width,
+          "shadow 変更後の実際の内寸幅がウィンドウ設定と一致する")
+
+        -- setup() でボーダーを変えてプレビューを再描画しても実ウィンドウのボーダーも追従する
+        config.setup({ window = { border = 'double' } })
+        picker:_render_preview(picker.items[target_row])
+        local double_cfg = vim.api.nvim_win_get_config(preview_winid)
+        assert_true(type(double_cfg.border) == "table" and double_cfg.border[2] == "═",
+          "setup() 後の再描画でプレビューのボーダーが double に更新される")
+        local after_redraw = window_outer_box(preview_winid)
+        assert_eq(after_redraw.left, pbox.right,
+          "再描画後もプレビュー外枠がピッカー外枠に隙間なく隣接する")
+        assert_eq(after_redraw.right, vim.o.columns,
+          "再描画後もプレビュー外枠が画面右端まで残り幅いっぱいに広がる")
+        assert_eq(after_redraw.top, 0, "再描画後もプレビュー外枠の上端が 0 になる")
+        assert_eq(after_redraw.bottom, vim.o.lines - vim.o.cmdheight,
+          "再描画後もプレビュー外枠の下端がコマンドライン直前になる")
+        assert_eq(after_redraw.width, double_cfg.width,
+          "再描画後の実際の内寸幅がウィンドウ設定と一致する")
+        assert_eq(after_redraw.height, double_cfg.height,
+          "再描画後の実際の内寸高さがウィンドウ設定と一致する")
+
+        -- setup() でボーダーを変えて再表示しても実ウィンドウのボーダーも追従する
+        config.setup({ window = { border = 'none' } })
+        vim.fn.win_gotoid(orig_win)
+        local reopened2 = Picker.new()
+        reopened2:open()
+        local none_cfg = vim.api.nvim_win_get_config(preview_winid)
+        assert_eq(none_cfg.border, "none",
+          "setup() 後の再表示でプレビューのボーダーが none に更新される")
+        local after_none = window_outer_box(preview_winid)
+        assert_eq(after_none.left, pbox.right,
+          "none 変更後もプレビュー外枠がピッカー外枠に隙間なく隣接する")
+        assert_eq(after_none.right, vim.o.columns,
+          "none 変更後もプレビュー外枠が画面右端まで残り幅いっぱいに広がる")
+        assert_eq(after_none.top, 0, "none 変更後もプレビュー外枠の上端が 0 になる")
+        assert_eq(after_none.bottom, vim.o.lines - vim.o.cmdheight,
+          "none 変更後もプレビュー外枠の下端がコマンドライン直前になる")
+        assert_true(after_none.height > before.height,
+          "ボーダーなしではボーダーのない分だけ内寸高さが広がる")
+
+        reopened2:close()
+        assert_true(not vim.api.nvim_win_is_valid(preview_winid),
+          "ピッカーを閉じるとプレビューも閉じる")
+      end
+    end
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからバッファを削除し、設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
   vim.o.columns = orig_columns
   vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
+-- Picker の狭い画面でのプレビュー非表示
+----------------------------------------------------------------------
+suite("picker.lua (狭い画面でのプレビュー)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  local function run_tests()
+    -- ピッカーが画面幅いっぱいになるよう最大幅を絞って狭い画面を再現する
+    config.setup({ window = { border = 'rounded', max_width = 10 } })
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    vim.g.bufctl_help_winid = nil
+    vim.g.bufctl_help_bufnr = nil
+    vim.g.bufctl_preview_winid = nil
+    vim.g.bufctl_preview_bufnr = nil
+    vim.g.bufctl_orig_guicursor = nil
+    vim.o.columns = 12
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "narrow_preview_target_with_long_name.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "narrow_1", "narrow_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    local picker_bufnr = picker.bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "狭い画面でもピッカーが開く")
+
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+      end
+    end
+    if picker_winid and vim.api.nvim_win_is_valid(picker_winid) and target_row then
+      vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+      local open_ok, open_err = pcall(function()
+        picker:_on_preview()
+      end)
+      assert_true(open_ok, "狭い画面でも P の処理がエラーにならない"
+        .. (open_ok and "" or (": " .. vim.inspect(open_err))))
+      assert_eq(picker.preview_winid, nil,
+        "残り幅が足りない狭い画面では新しいプレビューウィンドウが開かない")
+      assert_eq(vim.g.bufctl_preview_winid, nil,
+        "狭い画面ではプレビューの winid グローバルも設定されない")
+
+      -- 画面を広げればプレビューが開く
+      vim.o.columns = 80
+      picker:_on_preview()
+      local wide_preview = picker.preview_winid
+      assert_true(wide_preview ~= nil and vim.api.nvim_win_is_valid(wide_preview),
+        "画面を広げるとプレビューが開く")
+
+      -- プレビュー表示中に画面が狭くなるとカーソル移動で既存プレビューが閉じる
+      vim.o.columns = 12
+      vim.api.nvim_exec_autocmds("CursorMoved", { buffer = picker_bufnr })
+      assert_true(wide_preview == nil or not vim.api.nvim_win_is_valid(wide_preview),
+        "プレビュー表示中に画面が狭くなるとカーソル移動でプレビューが閉じる")
+      assert_eq(picker.preview_winid, nil,
+        "狭い画面で閉じた後は preview_winid がクリアされる")
+      assert_eq(vim.g.bufctl_preview_winid, nil,
+        "狭い画面で閉じた後はグローバルの preview winid もクリアされる")
+    end
+    picker:close()
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからバッファを削除し、設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
+-- Picker の右隅配置でのプレビュー
+----------------------------------------------------------------------
+suite("picker.lua (右隅配置のプレビュー)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  -- 実際のボーダー設定から上下左右の厚みを求める
+  local function border_thickness(border)
+    local t = { top = 0, right = 0, bottom = 0, left = 0 }
+    if type(border) ~= "table" then
+      if border == nil or border == "none" or border == "" then
+        return t
+      elseif border == "shadow" then
+        t.right, t.bottom = 1, 1
+        return t
+      end
+      return { top = 1, right = 1, bottom = 1, left = 1 }
+    end
+    local function visible(side)
+      if type(side) == "table" then
+        side = side[1]
+      end
+      return type(side) == "string" and side ~= ""
+    end
+    t.top = visible(border[2]) and 1 or 0
+    t.right = visible(border[4]) and 1 or 0
+    t.bottom = visible(border[6]) and 1 or 0
+    t.left = visible(border[8]) and 1 or 0
+    return t
+  end
+
+  -- 実際のウィンドウの外枠を nvim_win_get_position とボーダーから求める
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local t = border_thickness(wcfg.border)
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + t.left + t.right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + t.top + t.bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
+  end
+
+  -- 右隅配置のピッカーは get_position が anchor 補正前の値を返すため、
+  -- 実際の config の anchor/col・幅・ボーダーから外枠を求める
+  local function picker_outer_box(winid)
+    local pcfg = vim.api.nvim_win_get_config(winid)
+    local t = border_thickness(pcfg.border)
+    local outer_width = pcfg.width + t.left + t.right
+    local left = pcfg.col
+    if pcfg.anchor == "NE" or pcfg.anchor == "SE" then
+      left = left - outer_width
+    end
+    -- Neovim の実際の配置と同じく画面内に収まる左端へクランプする
+    left = math.max(0, math.min(vim.o.columns - outer_width, left))
+    return {
+      left = left,
+      right = left + outer_width,
+      top = pcfg.row,
+      bottom = pcfg.row + pcfg.height + t.top + t.bottom,
+      width = pcfg.width,
+      height = pcfg.height,
+      anchor = pcfg.anchor,
+    }
+  end
+
+  local function run_tests()
+    config.setup({ window = { position = "bottom-right", border = "rounded" } })
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    vim.g.bufctl_help_winid = nil
+    vim.g.bufctl_help_bufnr = nil
+    vim.g.bufctl_preview_winid = nil
+    vim.g.bufctl_preview_bufnr = nil
+    vim.g.bufctl_orig_guicursor = nil
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "corner_preview_target.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "corner_1", "corner_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    -- 右隅配置で open 直後に同期的に _on_preview() を呼んでも重ならない
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "右隅配置のピッカーが開く")
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+      end
+    end
+    assert_true(target_row ~= nil, "右隅配置の対象バッファが一覧に含まれる")
+    vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+    picker:_on_preview()
+    local preview_winid = picker.preview_winid
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "open 直後の同期呼び出しでプレビューが開く")
+    local pbox = picker_outer_box(picker_winid)
+    assert_eq(pbox.anchor, "SE", "bottom-right のピッカーは SE 配置になる")
+    local first_box = window_outer_box(preview_winid)
+    assert_eq(first_box.right, pbox.left,
+      "開いた直後のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(first_box.right <= pbox.left,
+      "開いた直後のプレビュー外枠がピッカー外枠と重ならない")
+    assert_eq(first_box.left, 0, "開いた直後のプレビューが画面左端まで残り幅いっぱいに広がる")
+    assert_eq(first_box.top, 0, "開いた直後のプレビュー外枠の上端が 0 になる")
+    assert_eq(first_box.bottom, vim.o.lines - vim.o.cmdheight,
+      "開いた直後のプレビュー外枠の下端がコマンドライン直前になる")
+
+    -- フォーカスを移し、余白と配置・ボーダーを変えてから再オープンする
+    vim.fn.win_gotoid(orig_win)
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    config.setup({ window = { position = "bottom-right", anchor = "NE", border = "double" } })
+    local reopened = Picker.new()
+    reopened:open()
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "再オープンで既存のピッカーへフォーカスが戻る")
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "再オープン後もプレビューが開いている")
+    local reopened_pbox = picker_outer_box(picker_winid)
+    assert_eq(reopened_pbox.anchor, "NE", "再オープンでピッカーが NE 配置へ更新される")
+    local after_reopen = window_outer_box(preview_winid)
+    assert_eq(after_reopen.right, reopened_pbox.left,
+      "再オープン後のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(after_reopen.right <= reopened_pbox.left,
+      "再オープン後のプレビュー外枠がピッカー外枠と重ならない")
+    assert_eq(after_reopen.left, 0,
+      "再オープン後もプレビューが画面左端まで残り幅いっぱいに広がる")
+    assert_eq(after_reopen.top, 1,
+      "再オープン後にタブライン分だけプレビュー外枠の上端が下がる")
+    assert_eq(after_reopen.bottom, vim.o.lines - vim.o.cmdheight - 1,
+      "再オープン後にステータスライン分だけプレビュー外枠の下端が上がる")
+    assert_true(after_reopen.height < first_box.height,
+      "再オープン後に余白の増加へ追従してプレビュー高さが縮む")
+    assert_eq(after_reopen.width, first_box.width,
+      "再オープン後もプレビューの幅が残り幅と一致する")
+
+    reopened:close()
+    assert_true(not vim.api.nvim_win_is_valid(preview_winid),
+      "再オープンしたピッカーを閉じるとプレビューも閉じる")
+
+    -- 右隅配置のピッカーを開いたまま端末幅を縮小しても重ならない
+    config.setup({ window = { position = "bottom-right", border = "rounded" } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    local narrow_picker = Picker.new()
+    narrow_picker:open()
+    local narrow_winid = narrow_picker.winid
+    local narrow_bufnr = narrow_picker.bufnr
+    assert_true(narrow_winid ~= nil and vim.api.nvim_win_is_valid(narrow_winid),
+      "縮小テスト用の右隅ピッカーが開く")
+    local narrow_row
+    for i, item in ipairs(narrow_picker.items) do
+      if item.bufnr == target_buf then
+        narrow_row = i
+      end
+    end
+    assert_true(narrow_row ~= nil, "縮小テスト用の対象バッファが一覧に含まれる")
+    local narrow_cfg = vim.api.nvim_win_get_config(narrow_winid)
+    local narrow_bt = border_thickness(narrow_cfg.border)
+    local picker_outer_width = narrow_cfg.width + narrow_bt.left + narrow_bt.right
+    vim.api.nvim_win_set_cursor(narrow_winid, { narrow_row, 0 })
+    narrow_picker:_on_preview()
+    assert_true(narrow_picker.preview_winid ~= nil
+      and vim.api.nvim_win_is_valid(narrow_picker.preview_winid),
+      "縮小前はプレビューが開く")
+
+    -- 端末幅を縮小し CursorMoved で追従させる
+    local shrunk_columns = math.min(80, picker_outer_width + 20)
+    vim.o.columns = shrunk_columns
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = narrow_bufnr })
+    local shrunk_preview = narrow_picker.preview_winid
+    assert_true(shrunk_preview ~= nil and vim.api.nvim_win_is_valid(shrunk_preview),
+      "端末幅を縮小しても CursorMoved でプレビューが維持される")
+    local shrunk_pbox = picker_outer_box(narrow_winid)
+    local shrunk_vbox = window_outer_box(shrunk_preview)
+    assert_true(shrunk_vbox.left >= 0 and shrunk_vbox.right <= shrunk_columns,
+      "端末幅縮小後のプレビュー外枠が画面内に収まる")
+    assert_eq(shrunk_vbox.right, shrunk_pbox.left,
+      "端末幅縮小後のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(shrunk_vbox.right <= shrunk_pbox.left,
+      "端末幅縮小後のプレビュー外枠がピッカー外枠と重ならない")
+    assert_eq(shrunk_vbox.left, 0,
+      "端末幅縮小後もプレビューが画面左端まで残り幅いっぱいに広がる")
+
+    -- _on_preview で閉じて再度開いても縮小後の配置で重ならない
+    narrow_picker:_on_preview()
+    assert_eq(narrow_picker.preview_winid, nil, "縮小後に _on_preview でプレビューを閉じられる")
+    narrow_picker:_on_preview()
+    local toggled_preview = narrow_picker.preview_winid
+    assert_true(toggled_preview ~= nil and vim.api.nvim_win_is_valid(toggled_preview),
+      "縮小後に _on_preview でプレビューを開き直せる")
+    local toggled_vbox = window_outer_box(toggled_preview)
+    assert_eq(toggled_vbox.right, shrunk_pbox.left,
+      "縮小後の _on_preview で開いたプレビュー外枠がピッカー外枠に隣接する")
+    assert_true(toggled_vbox.right <= shrunk_pbox.left,
+      "縮小後の _on_preview で開いたプレビュー外枠がピッカー外枠と重ならない")
+    assert_true(toggled_vbox.left >= 0 and toggled_vbox.right <= shrunk_columns,
+      "縮小後の _on_preview で開いたプレビュー外枠が画面内に収まる")
+
+    -- フォーカスを移して再表示しても縮小後の配置で重ならない
+    vim.fn.win_gotoid(orig_win)
+    local reopened_narrow = Picker.new()
+    reopened_narrow:open()
+    assert_eq(vim.api.nvim_get_current_win(), narrow_winid,
+      "縮小後の再表示で既存のピッカーへフォーカスが戻る")
+    local reopened_narrow_pbox = picker_outer_box(narrow_winid)
+    local reopened_narrow_vbox = window_outer_box(toggled_preview)
+    assert_eq(reopened_narrow_vbox.right, reopened_narrow_pbox.left,
+      "縮小後の再表示でもプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(reopened_narrow_vbox.right <= reopened_narrow_pbox.left,
+      "縮小後の再表示でもプレビュー外枠がピッカー外枠と重ならない")
+    assert_true(reopened_narrow_vbox.left >= 0
+      and reopened_narrow_vbox.right <= shrunk_columns,
+      "縮小後の再表示でもプレビュー外枠が画面内に収まる")
+
+    -- 残り幅がボーダーと1セルの内寸に満たない場合は CursorMoved で閉じる
+    local too_narrow_columns = picker_outer_width + 2
+    assert_true(too_narrow_columns >= 12,
+      "狭い画面のテスト条件を満たせるピッカー幅である")
+    vim.o.columns = too_narrow_columns
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = narrow_bufnr })
+    assert_true(not vim.api.nvim_win_is_valid(toggled_preview),
+      "残り幅が足りないと CursorMoved でプレビューが閉じる")
+    assert_eq(reopened_narrow.preview_winid, nil,
+      "残り幅が足りないと preview_winid がクリアされる")
+    local win_count_before = #vim.api.nvim_list_wins()
+    reopened_narrow:_on_preview()
+    assert_eq(reopened_narrow.preview_winid, nil,
+      "残り幅が足りない画面では _on_preview でプレビューが開かない")
+    assert_eq(#vim.api.nvim_list_wins(), win_count_before,
+      "残り幅が足りない画面では新しいウィンドウも増えない")
+
+    -- ピッカー幅が画面幅を超えてもプレビューは表示されない
+    local wider_than_screen = picker_outer_width - 1
+    if wider_than_screen >= 12 then
+      vim.o.columns = wider_than_screen
+      reopened_narrow:_on_preview()
+      assert_eq(reopened_narrow.preview_winid, nil,
+        "ピッカー幅が画面幅を超える場合はプレビューが開かない")
+      assert_eq(#vim.api.nvim_list_wins(), win_count_before,
+        "ピッカー幅が画面幅を超える場合も新しいウィンドウは増えない")
+    end
+
+    reopened_narrow:close()
+    assert_true(not vim.api.nvim_win_is_valid(toggled_preview),
+      "縮小テストのピッカーを閉じるとプレビューも閉じる")
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからバッファを削除し、設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
+-- Picker の editor 以外の relative でのプレビュー
+----------------------------------------------------------------------
+suite("picker.lua (relative=win のプレビュー)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  -- 実際のボーダー設定から上下左右の厚み (0 or 1) を求める
+  local function border_thickness(border)
+    local t = { top = 0, right = 0, bottom = 0, left = 0 }
+    if type(border) ~= "table" then
+      if border == nil or border == "none" or border == "" then
+        return t
+      elseif border == "shadow" then
+        t.right, t.bottom = 1, 1
+        return t
+      end
+      return { top = 1, right = 1, bottom = 1, left = 1 }
+    end
+    local function visible(side)
+      if type(side) == "table" then
+        side = side[1]
+      end
+      return type(side) == "string" and side ~= ""
+    end
+    t.top = visible(border[2]) and 1 or 0
+    t.right = visible(border[4]) and 1 or 0
+    t.bottom = visible(border[6]) and 1 or 0
+    t.left = visible(border[8]) and 1 or 0
+    return t
+  end
+
+  -- 実際のウィンドウ外枠を nvim_win_get_position (絶対座標) とボーダーから求める
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local t = border_thickness(wcfg.border)
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + t.left + t.right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + t.top + t.bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
+  end
+
+  local function run_tests()
+    config.setup({ window = { relative = "win", position = "top-left", border = "rounded" } })
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    vim.g.bufctl_help_winid = nil
+    vim.g.bufctl_help_bufnr = nil
+    vim.g.bufctl_preview_winid = nil
+    vim.g.bufctl_preview_bufnr = nil
+    vim.g.bufctl_orig_guicursor = nil
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    -- 親ウィンドウを画面左端以外へ置くため左右分割して右側へフォーカスする
+    vim.cmd("vsplit")
+    vim.cmd("wincmd l")
+    local parent_win = vim.api.nvim_get_current_win()
+    local parent_pos = vim.api.nvim_win_get_position(parent_win)
+    assert_true(parent_pos[2] > 0, "相対指定テストの親ウィンドウが画面左端以外にある")
+
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "relative_win_preview_target.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "relative_1", "relative_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "relative=win のピッカーが開く")
+    local pcfg = vim.api.nvim_win_get_config(picker_winid)
+    assert_eq(pcfg.relative, "win", "ピッカーが relative=win で開く")
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+      end
+    end
+    assert_true(target_row ~= nil, "relative=win の対象バッファが一覧に含まれる")
+    vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+    picker:_on_preview()
+    local preview_winid = picker.preview_winid
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "relative=win でもプレビューが開く")
+
+    local pbox = window_outer_box(picker_winid)
+    assert_true(pbox.left > 0,
+      "relative=win のピッカーは nvim_win_get_position の絶対座標で左端以外に位置する")
+    assert_true(pbox.left ~= pcfg.col,
+      "relative=win では col が画面の絶対座標と一致しない")
+    local vbox = window_outer_box(preview_winid)
+    assert_eq(vbox.right, pbox.left,
+      "relative=win のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(vbox.right <= pbox.left,
+      "relative=win のプレビュー外枠がピッカー外枠と重ならない")
+    assert_eq(vbox.left, 0,
+      "relative=win のプレビューが画面左端まで残り幅いっぱいに広がる")
+    assert_true(vbox.left >= 0 and vbox.right <= vim.o.columns,
+      "relative=win のプレビュー外枠が画面内に収まる")
+    assert_eq(vbox.top, 0, "relative=win のプレビュー外枠の上端が 0 になる")
+    assert_eq(vbox.bottom, vim.o.lines - vim.o.cmdheight,
+      "relative=win のプレビュー外枠の下端がコマンドライン直前になる")
+
+    picker:close()
+    assert_true(not vim.api.nvim_win_is_valid(preview_winid),
+      "relative=win のピッカーを閉じるとプレビューも閉じる")
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからバッファを削除し、設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
 end)
 
 ----------------------------------------------------------------------

@@ -106,6 +106,17 @@ The window width matches the widest rendered row (no extra padding).
 The corner coordinates of `position` assume `relative = 'editor'`. If you change
 `relative`, adjust `anchor`, `row`, and `col` to match the new positioning context.
 
+The preview panel (`p`) opens as a focusable floating window on the side with
+the wider remaining space (right on a tie), touching the picker's outer border
+with no gap, and fills the remaining width and the available height (excluding
+the tabline, statusline, and command line). When the screen is too narrow or
+too short to fit the preview borders plus at least one cell of content, the
+preview is not shown. It keeps the full available height even when the buffer
+has fewer lines, and updates its placement and border as the selection moves,
+settings change, or the picker is reopened. Press `p` again in either the
+picker or the preview to hide it; closing it while it has focus returns focus
+to the picker. Press `P` to move focus between the picker and the preview.
+
 `anchor`, `row`, and `col` override the values derived from `position`: `anchor` is
 used only when it is one of `'NW'`, `'NE'`, `'SW'`, or `'SE'` (any other value,
 including `false`, keeps the anchor from `position`). Numeric `row` / `col` override
