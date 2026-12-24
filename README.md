@@ -2,7 +2,7 @@
 
 A minimal Neovim plugin to list and switch between open buffers via a floating window picker.
 
-Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `s` to open in a horizontal split, `v` to open in a vertical split, `t` to open in a new tab, `D` to delete, or `q` to close.
+Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `s` to open in a horizontal split, `v` to open in a vertical split, `t` to open in a new tab, `D` to delete, or `q` / `<Esc>` to close.
 
 ## Requirements
 
