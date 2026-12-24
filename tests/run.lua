@@ -1117,6 +1117,16 @@ suite("picker.lua (ウィンドウ位置設定)", function()
       "laststatus=2 では bottom-right の row がステータスライン分内側になる")
   end
 
+  -- laststatus=3 (グローバルステータスライン) でもステータスラインあり扱い
+  vim.o.laststatus = 3
+  config.setup({ window = { position = "bottom-left" } })
+  local ls3_bl = open_once()
+  assert_true(ls3_bl ~= nil, "laststatus=3 の bottom-left でピッカーが開く")
+  if ls3_bl then
+    assert_eq(ls3_bl.row, vim.o.lines - vim.o.cmdheight - 1,
+      "laststatus=3 では bottom-left の row がステータスライン分内側になる")
+  end
+
   -- laststatus=0 ではステータスラインなし扱いで画面端に密着する
   vim.o.laststatus = 0
   config.setup({ window = { position = "bottom-left" } })
@@ -1135,6 +1145,29 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   if ls1_single then
     assert_eq(ls1_single.row, vim.o.lines - vim.o.cmdheight,
       "laststatus=1 で通常ウィンドウ1枚ならステータスラインなし扱い")
+  end
+
+  -- laststatus=1 でもフロートウィンドウは通常ウィンドウとして数えない
+  local float_buf = vim.api.nvim_create_buf(false, true)
+  local float_win = vim.api.nvim_open_win(float_buf, false, {
+    relative = "editor",
+    row = 1,
+    col = 1,
+    width = 5,
+    height = 2,
+    focusable = false,
+  })
+  local ls1_float = open_once()
+  assert_true(ls1_float ~= nil, "laststatus=1 (通常1枚＋フロート1枚) でピッカーが開く")
+  if ls1_float then
+    assert_eq(ls1_float.row, vim.o.lines - vim.o.cmdheight,
+      "laststatus=1 で別のフロート1枚があってもステータスラインなし扱い")
+  end
+  if vim.api.nvim_win_is_valid(float_win) then
+    vim.api.nvim_win_close(float_win, true)
+  end
+  if vim.api.nvim_buf_is_valid(float_buf) then
+    vim.api.nvim_buf_delete(float_buf, { force = true })
   end
 
   vim.cmd("split")
@@ -1191,6 +1224,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
 
   vim.cmd("tabnew")
   local extra_tab = vim.api.nvim_get_current_tabpage()
+  local extra_tab_buf = vim.api.nvim_get_current_buf()
   local tl_two = open_once()
   assert_true(tl_two ~= nil, "showtabline=1 (2タブ) の top-left でピッカーが開く")
   if tl_two then
@@ -1200,6 +1234,10 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     vim.cmd("tabclose!")
   end
   vim.api.nvim_set_current_tabpage(orig_tab)
+  -- tabnew で作られたバッファが残っていれば削除する
+  if extra_tab_buf and vim.api.nvim_buf_is_valid(extra_tab_buf) then
+    vim.api.nvim_buf_delete(extra_tab_buf, { force = true })
+  end
 
   -- 数値の window.row はマージン計算より優先される
   vim.o.showtabline = 2
@@ -1216,6 +1254,64 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   if bottom_row_override then
     assert_eq(bottom_row_override.row, 5, "bottom-left でも数値 row がマージンより優先される")
   end
+
+  -- タブラインとステータスラインを両方有効にしても top はタブライン分、bottom はステータスライン分のみ
+  vim.o.showtabline = 2
+  vim.o.laststatus = 2
+  config.setup({ window = { position = "top-left" } })
+  local both_top = open_once()
+  assert_true(both_top ~= nil, "両方表示時の top-left でピッカーが開く")
+  if both_top then
+    assert_eq(both_top.row, 1, "両方表示時も top-left の row はタブライン分の 1")
+  end
+  config.setup({ window = { position = "bottom-left" } })
+  local both_bottom = open_once()
+  assert_true(both_bottom ~= nil, "両方表示時の bottom-left でピッカーが開く")
+  if both_bottom then
+    assert_eq(both_bottom.row, vim.o.lines - vim.o.cmdheight - 1,
+      "両方表示時も bottom-left の row はステータスライン分のみ内側になる")
+  end
+
+  -- 表示中のピッカーも再表示時に最新の画面状態・設定へ位置を更新する
+  vim.o.showtabline = 0
+  vim.o.laststatus = 0
+  config.setup({ window = { position = "bottom-left" } })
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  local reuse_picker = Picker.new()
+  reuse_picker:open()
+  local reuse_winid = reuse_picker.winid
+  local reuse_bufnr = reuse_picker.bufnr
+  assert_true(reuse_winid ~= nil and vim.api.nvim_win_is_valid(reuse_winid),
+    "再表示テスト用ピッカーが開く")
+  if reuse_winid and vim.api.nvim_win_is_valid(reuse_winid) then
+    assert_eq(vim.api.nvim_win_get_config(reuse_winid).row, vim.o.lines - vim.o.cmdheight,
+      "再表示前は画面端に配置される")
+    -- フォーカスを移して非アクティブにする
+    vim.fn.win_gotoid(orig_win)
+    vim.o.laststatus = 2
+    local reopen_sl = Picker.new()
+    reopen_sl:open()
+    assert_eq(vim.api.nvim_win_get_config(reuse_winid).row, vim.o.lines - vim.o.cmdheight - 1,
+      "再表示時にステータスライン分の row へ更新される")
+    assert_eq(vim.api.nvim_get_current_win(), reuse_winid,
+      "再表示時に既存のピッカーへフォーカスが移る")
+    -- 位置と設定を変えて再度再表示する
+    vim.fn.win_gotoid(orig_win)
+    vim.o.showtabline = 2
+    config.setup({ window = { position = "top-left" } })
+    local reopen_tl = Picker.new()
+    reopen_tl:open()
+    local reused_cfg = vim.api.nvim_win_get_config(reuse_winid)
+    assert_eq(reused_cfg.row, 1, "再表示時にタブライン分の row へ更新される")
+    assert_eq(reused_cfg.anchor, "NW", "再表示時に position 由来の anchor へ更新される")
+    reopen_tl:close()
+  end
+  if reuse_bufnr and vim.api.nvim_buf_is_valid(reuse_bufnr) then
+    vim.api.nvim_buf_delete(reuse_bufnr, { force = true })
+  end
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
 
   -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
   for _, w in ipairs(vim.api.nvim_list_wins()) do
