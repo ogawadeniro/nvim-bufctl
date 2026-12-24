@@ -19,10 +19,13 @@ local defaults = {
         border = 'rounded',
         style = 'minimal',
         relative = 'editor',
-        anchor = 'SW',
+        -- ウィンドウを表示する隅 (top-left / top-right / bottom-left / bottom-right)
+        position = 'bottom-left',
+        -- anchor の上書き ('NW'/'NE'/'SW'/'SE' のときのみ有効)。それ以外は position から自動決定する
+        anchor = false,
         -- 表示内容の最大幅 (表示セル数)。超える行は末尾を '…' で省略する
         max_width = 80,
-        -- ウィンドウ位置 (anchor 基準)。false なら従来の自動配置
+        -- ウィンドウ位置の上書き (数値指定時のみ)。false/未指定は position の自動配置を使う
         row = false,
         col = false,
     },

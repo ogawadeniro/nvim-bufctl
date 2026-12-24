@@ -87,6 +87,8 @@ suite("config.lua", function()
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
   assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
+  assert_eq(cfg.window.position, "bottom-left", "デフォルト window.position は bottom-left")
+  assert_eq(cfg.window.anchor, false, "デフォルト window.anchor は false (position から自動決定)")
   assert_eq(cfg.window.row, false, "デフォルト window.row は false (自動配置)")
   assert_eq(cfg.window.col, false, "デフォルト window.col は false (自動配置)")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
@@ -103,7 +105,7 @@ suite("config.lua", function()
   assert_eq(merged.icons.dir, "TEST", "setup() で icons.dir を上書きできる")
   assert_eq(merged.icons.file, "", "上書きしていない項目はデフォルトのまま")
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
-  assert_eq(merged.window.anchor, "SW", "上書きしていない window 項目はデフォルトのまま")
+  assert_eq(merged.window.anchor, false, "上書きしていない window 項目はデフォルトのまま")
 
   -- setup() の再呼び出しでは前回の上書きを引き継がない
   config.setup({ window = { anchor = "NW" } })
@@ -119,7 +121,8 @@ suite("config.lua", function()
   -- setup({}) で全デフォルトに戻る
   config.setup({})
   local reset = config.get()
-  assert_eq(reset.window.anchor, "SW", "setup({}) で window.anchor がデフォルトに戻る")
+  assert_eq(reset.window.anchor, false, "setup({}) で window.anchor がデフォルトに戻る")
+  assert_eq(reset.window.position, "bottom-left", "setup({}) で window.position がデフォルトに戻る")
   assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
   assert_eq(reset.notifications, true, "setup({}) で notifications が true に戻る")
 end)
@@ -805,8 +808,8 @@ suite("picker.lua (最大幅と省略表示)", function()
       max_display = math.max(max_display, vim.fn.strdisplaywidth(line))
     end
     local wcfg = vim.api.nvim_win_get_config(picker_winid)
-    assert_true(wcfg.width <= 20 + 2, "ウィンドウ幅が max_width + 2 以下")
-    assert_eq(wcfg.width, max_display + 2, "ウィンドウ幅が描画後の最長行の表示幅 + 2 と一致する")
+    assert_true(wcfg.width <= 20, "ウィンドウ幅が max_width 以下")
+    assert_eq(wcfg.width, max_display, "ウィンドウ幅が描画後の最長行の表示幅と一致する")
 
     -- extmark の名前範囲が描画行内に収まり、省略記号を含まないことを確認する
     local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
@@ -851,6 +854,89 @@ suite("picker.lua (最大幅と省略表示)", function()
 end)
 
 ----------------------------------------------------------------------
+-- Picker の表示幅計測 (全角文字・タブ)
+----------------------------------------------------------------------
+suite("picker.lua (表示幅計測)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 全角文字とタブを含む名前のバッファを用意する
+  local wide_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(wide_buf, "あいうえお_buf.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = wide_buf })
+  local tab_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(tab_buf, "tab\tname_buf.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = tab_buf })
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+    "全角文字・タブを含むバッファでピッカーが開く")
+  if picker_winid and vim.api.nvim_win_is_valid(picker_winid) then
+    local lines = vim.api.nvim_buf_get_lines(picker_bufnr, 0, -1, false)
+    local max_display = 0
+    local has_wide = false
+    local has_tab = false
+    for _, line in ipairs(lines) do
+      max_display = math.max(max_display, vim.fn.strdisplaywidth(line))
+      if line:find("あ", 1, true) then
+        has_wide = true
+      end
+      if line:find("\t", 1, true) then
+        has_tab = true
+      end
+    end
+    local wcfg = vim.api.nvim_win_get_config(picker_winid)
+    assert_true(has_wide, "全角文字を含む行が描画される")
+    assert_true(has_tab, "タブを含む行が描画される")
+    assert_eq(wcfg.width, max_display, "全角文字・タブがあってもウィンドウ幅が描画幅と一致する")
+  end
+
+  -- 後始末: ピッカー・バッファ・設定・グローバルを元に戻す
+  picker:close()
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      vim.api.nvim_win_close(w, true)
+    end
+  end
+  vim.api.nvim_buf_delete(tab_buf, { force = true })
+  vim.api.nvim_buf_delete(wide_buf, { force = true })
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
 -- Picker のウィンドウ位置設定
 ----------------------------------------------------------------------
 suite("picker.lua (ウィンドウ位置設定)", function()
@@ -859,9 +945,18 @@ suite("picker.lua (ウィンドウ位置設定)", function()
 
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
   local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
   local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
+  -- テストで増えたウィンドウを後始末するため、開始時のウィンドウを記録する
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
   vim.g.bufctl_orig_guicursor = nil
@@ -883,46 +978,135 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     return wcfg
   end
 
-  -- 未指定 (false) 時は従来の自動配置 (最下行の2行上・左端)
+  -- anchor/row/col と幅・高さから画面内に収まるかを値ベースで確認する
+  local function assert_within_screen(wcfg, msg)
+    local left, top, right, bottom
+    if wcfg.anchor == "NW" then
+      left, top, right, bottom = wcfg.col, wcfg.row, wcfg.col + wcfg.width, wcfg.row + wcfg.height
+    elseif wcfg.anchor == "NE" then
+      left, top, right, bottom = wcfg.col - wcfg.width, wcfg.row, wcfg.col, wcfg.row + wcfg.height
+    elseif wcfg.anchor == "SW" then
+      left, top, right, bottom = wcfg.col, wcfg.row - wcfg.height, wcfg.col + wcfg.width, wcfg.row
+    elseif wcfg.anchor == "SE" then
+      left, top, right, bottom = wcfg.col - wcfg.width, wcfg.row - wcfg.height, wcfg.col, wcfg.row
+    else
+      assert_true(false, msg .. " (不明な anchor: " .. tostring(wcfg.anchor) .. ")")
+      return
+    end
+    assert_true(left >= 0 and top >= 0 and right <= vim.o.columns and bottom <= vim.o.lines, msg)
+  end
+
+  -- 未指定時はデフォルト位置 (左下・画面端に余白なし) に配置される
   config.setup({ window = { row = false, col = false } })
   local auto = open_once()
   assert_true(auto ~= nil, "未指定時にピッカーが開く")
   if auto then
-    assert_eq(auto.row, vim.opt.lines:get() - 2, "未指定時は row が画面下寄りの自動配置になる")
+    assert_eq(auto.anchor, "SW", "未指定時は anchor が SW になる")
+    assert_eq(auto.row, vim.o.lines - vim.o.cmdheight, "未指定時は row が画面下端の配置になる")
     assert_eq(auto.col, 0, "未指定時は col が 0 になる")
   end
 
+  -- 4隅それぞれの配置 (anchor / row / col はボーダーを含む外枠の角座標)
+  local corners = {
+    { position = "top-left", anchor = "NW", row = 0, col = 0 },
+    { position = "top-right", anchor = "NE", row = 0, col = vim.o.columns },
+    { position = "bottom-left", anchor = "SW", row = vim.o.lines - vim.o.cmdheight, col = 0 },
+    { position = "bottom-right", anchor = "SE", row = vim.o.lines - vim.o.cmdheight, col = vim.o.columns },
+  }
+  for _, c in ipairs(corners) do
+    config.setup({ window = { position = c.position } })
+    local corner_cfg = open_once()
+    assert_true(corner_cfg ~= nil, "position=" .. c.position .. " でピッカーが開く")
+    if corner_cfg then
+      assert_eq(corner_cfg.anchor, c.anchor, "position=" .. c.position .. " の anchor が一致する")
+      assert_eq(corner_cfg.row, c.row,
+        "position=" .. c.position .. " の外枠の row が画面端に一致する")
+      assert_eq(corner_cfg.col, c.col,
+        "position=" .. c.position .. " の外枠の col が画面端に一致する")
+      assert_within_screen(corner_cfg, "position=" .. c.position .. " のウィンドウが画面内に収まる")
+    end
+  end
+
+  -- 不正な position は bottom-left にフォールバックする
+  config.setup({ window = { position = "invalid" } })
+  local invalid_pos = open_once()
+  assert_true(invalid_pos ~= nil, "不正な position でもピッカーが開く")
+  if invalid_pos then
+    assert_eq(invalid_pos.anchor, "SW", "不正な position は bottom-left の anchor にフォールバックする")
+    assert_eq(invalid_pos.row, vim.o.lines - vim.o.cmdheight,
+      "不正な position は bottom-left の row にフォールバックする")
+    assert_eq(invalid_pos.col, 0, "不正な position は bottom-left の col にフォールバックする")
+  end
+
   -- row / col を指定した場合はその値が使われる
-  config.setup({ window = { row = 5, col = 10 } })
+  config.setup({ window = { position = "top-right", row = 5, col = 10 } })
   local fixed = open_once()
   assert_true(fixed ~= nil, "位置指定でもピッカーが開く")
   if fixed then
+    assert_eq(fixed.anchor, "NE", "position 由来の anchor は維持される")
     assert_eq(fixed.row, 5, "指定した window.row が反映される")
     assert_eq(fixed.col, 10, "指定した window.col が反映される")
   end
 
-  -- 一度数値で設定した後に false を渡すと自動配置に戻る
+  -- anchor を文字列で指定した場合は position 由来の anchor を上書きする
+  config.setup({ window = { position = "bottom-left", anchor = "NE" } })
+  local anchor_override = open_once()
+  assert_true(anchor_override ~= nil, "anchor 指定でもピッカーが開く")
+  if anchor_override then
+    assert_eq(anchor_override.anchor, "NE", "指定した window.anchor が反映される")
+    assert_eq(anchor_override.row, vim.o.lines - vim.o.cmdheight,
+      "anchor 上書きでも position 由来の row は維持される")
+    assert_eq(anchor_override.col, 0, "anchor 上書きでも position 由来の col は維持される")
+  end
+
+  -- 不正な anchor はエラーにならず position 由来の anchor にフォールバックする
+  config.setup({ window = { position = "top-left", anchor = "invalid" } })
+  local ok_invalid_anchor, invalid_anchor = pcall(open_once)
+  assert_true(ok_invalid_anchor, "不正な anchor でもエラーにならずピッカーが開く"
+    .. (ok_invalid_anchor and "" or (": " .. vim.inspect(invalid_anchor))))
+  if ok_invalid_anchor and invalid_anchor then
+    assert_eq(invalid_anchor.anchor, "NW", "不正な anchor は position 由来の anchor にフォールバックする")
+  end
+
+  -- anchor=false の場合は position 由来の anchor を使う
+  config.setup({ window = { position = "bottom-right", anchor = false } })
+  local false_anchor = open_once()
+  assert_true(false_anchor ~= nil, "anchor=false でもピッカーが開く")
+  if false_anchor then
+    assert_eq(false_anchor.anchor, "SE", "anchor=false は position 由来の anchor になる")
+  end
+
+  -- 一度数値で設定した後に false を渡すと position の自動配置に戻る
   config.setup({ window = { row = false, col = false } })
   local reset = open_once()
   assert_true(reset ~= nil, "false 指定でもピッカーが開く")
   if reset then
-    assert_eq(reset.row, vim.opt.lines:get() - 2, "false で row が自動配置に戻る")
+    assert_eq(reset.row, vim.o.lines - vim.o.cmdheight, "false で row が自動配置に戻る")
     assert_eq(reset.col, 0, "false で col が自動配置に戻る")
   end
 
-  -- 数値以外 (文字列) を渡した場合は自動配置にフォールバックする
+  -- 数値以外 (文字列) を渡した場合は position の自動配置にフォールバックする
   config.setup({ window = { row = "invalid", col = "invalid" } })
   local fallback = open_once()
   assert_true(fallback ~= nil, "数値以外の位置指定でもピッカーが開く")
   if fallback then
-    assert_eq(fallback.row, vim.opt.lines:get() - 2, "数値以外の row は自動配置にフォールバックする")
+    assert_eq(fallback.row, vim.o.lines - vim.o.cmdheight, "数値以外の row は自動配置にフォールバックする")
     assert_eq(fallback.col, 0, "数値以外の col は自動配置にフォールバックする")
   end
 
-  -- 後始末: 設定・グローバルを元に戻す
-  config.setup({ window = { row = false, col = false } })
+  -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      vim.api.nvim_win_close(w, true)
+    end
+  end
+  config.setup({ window = { row = false, col = false, anchor = false, position = "bottom-left" } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
@@ -968,7 +1152,7 @@ suite("picker.lua (削除後の幅再計算)", function()
 
   if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
     local before_width = vim.api.nvim_win_get_config(picker.winid).width
-    assert_eq(before_width, max_line_width() + 2, "オープン時の幅が描画後の最長行の表示幅 + 2 と一致する")
+    assert_eq(before_width, max_line_width(), "オープン時の幅が描画後の最長行の表示幅と一致する")
 
     -- 最長行のバッファを選択して削除する
     local long_row
@@ -983,7 +1167,7 @@ suite("picker.lua (削除後の幅再計算)", function()
       vim.api.nvim_win_set_cursor(picker.winid, { long_row, 0 })
       picker:_on_delete()
       local after_width = vim.api.nvim_win_get_config(picker.winid).width
-      assert_eq(after_width, max_line_width() + 2, "削除後の幅が残りの最長行の表示幅 + 2 へ再計算される")
+      assert_eq(after_width, max_line_width(), "削除後の幅が残りの最長行の表示幅へ再計算される")
       assert_true(after_width < before_width, "最長行の削除でウィンドウ幅が縮む")
     end
   end
@@ -1361,6 +1545,20 @@ suite("picker.lua (キーマップヘルプ)", function()
   assert_eq(vim.g.bufctl_help_winid, help_winid, "ヘルプ winid がグローバルに保存される")
   assert_eq(vim.g.bufctl_help_bufnr, help_bufnr, "ヘルプ bufnr がグローバルに保存される")
   assert_eq(vim.api.nvim_get_current_win(), help_winid, "ヘルプ表示中はヘルプウィンドウがカレントになる")
+  -- ヘルプウィンドウの幅は最長行の表示幅と一致する (余白なし・最低1セル)
+  do
+    local help_lines = vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false)
+    -- strdisplaywidth が現在のウィンドウ状態に影響される場合があるため、幅計測時と同じ文脈で測る
+    local current_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(picker_winid)
+    local help_max = 0
+    for _, line in ipairs(help_lines) do
+      help_max = math.max(help_max, vim.fn.strdisplaywidth(line))
+    end
+    vim.api.nvim_set_current_win(current_win)
+    local help_cfg = vim.api.nvim_win_get_config(help_winid)
+    assert_eq(help_cfg.width, math.max(1, help_max), "ヘルプウィンドウ幅が最長行の表示幅と一致する")
+  end
   if help_bufnr and vim.api.nvim_buf_is_valid(help_bufnr) then
     assert_eq(vim.api.nvim_get_option_value("modifiable", { buf = help_bufnr }), false,
       "ヘルプバッファは modifiable=false")

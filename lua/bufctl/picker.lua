@@ -14,15 +14,21 @@ local augroup = vim.api.nvim_create_augroup('bufctl', {})
 -- 省略記号 (U+2026)。表示幅は ambiwidth 設定に依存するため都度計測する
 local ELLIPSIS = "…"
 
+-- 描画幅 (セル数) を統一して計測する
+-- タブ・全角文字・ambiwidth を考慮して strdisplaywidth で統一計測する
+local function display_width(text)
+    return vim.fn.strdisplaywidth(text)
+end
+
 -- 表示幅 (セル数) を超える行を '…' で末尾省略する
 -- @return string, boolean: 省略後の文字列と省略したかどうか
 local function truncate_to_width(text, max_width)
-    local ellipsis_width = vim.fn.strdisplaywidth(ELLIPSIS)
+    local ellipsis_width = display_width(ELLIPSIS)
     -- 省略記号すら入らない幅では空文字にする
     if max_width <= ellipsis_width then
         return "", true
     end
-    if vim.fn.strdisplaywidth(text) <= max_width then
+    if display_width(text) <= max_width then
         return text, false
     end
     -- 省略記号の表示幅を確保した上で文字単位で切り詰める
@@ -32,7 +38,7 @@ local function truncate_to_width(text, max_width)
     local count = vim.fn.strchars(text)
     for i = 0, count - 1 do
         local ch = vim.fn.strcharpart(text, i, 1)
-        local w = vim.fn.strdisplaywidth(ch)
+        local w = display_width(ch)
         if width + w > limit then
             break
         end
@@ -208,16 +214,17 @@ function Picker:_layout()
     return rows
 end
 
--- 描画後の最大表示幅からウィンドウ幅 (表示幅 + 余白2) を求める
+-- 描画後の最大表示幅からウィンドウ幅を求める (余白なし・最低1セル)
 -- @param rows table[]?: _layout() の結果。省略時は都度計算する
 function Picker:_window_width(rows)
     rows = rows or self:_layout()
     local max_width = config.get().window.max_width or 80
     local max_display = 0
     for _, row in ipairs(rows) do
-        max_display = math.max(max_display, vim.fn.strdisplaywidth(row.text))
+        -- truncate_to_width と同じくタブや全角文字も含めた描画幅で測る
+        max_display = math.max(max_display, display_width(row.text))
     end
-    return math.min(max_display, max_width) + 2
+    return math.max(1, math.min(max_display, max_width))
 end
 
 -- ピッカーを開く。既にアクティブなら閉じて終了する (トグル)
@@ -348,6 +355,9 @@ function Picker:_is_active()
         and vim.api.nvim_get_current_win() == self.winid
 end
 
+-- nvim_open_win が受け付ける anchor の値
+local VALID_ANCHORS = { NW = true, NE = true, SW = true, SE = true }
+
 -- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
 -- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
 function Picker:_ensure_window(rows)
@@ -373,17 +383,30 @@ function Picker:_ensure_window(rows)
         bufnr = vim.api.nvim_create_buf(false, true)
     end
 
-    -- ウィンドウ位置は数値のときだけ採用し、false/未指定は従来の自動配置を使う
-    local row = cfg.window.row
-    if type(row) ~= 'number' then
-        row = vim.opt.lines:get() - 2
+    -- position から anchor / row / col を算出する (不正な値は bottom-left にフォールバック)
+    local position = cfg.window.position
+    local anchor, row, col
+    if position == 'top-left' then
+        anchor, row, col = 'NW', 0, 0
+    elseif position == 'top-right' then
+        anchor, row, col = 'NE', 0, vim.o.columns
+    elseif position == 'bottom-right' then
+        anchor, row, col = 'SE', vim.o.lines - vim.o.cmdheight, vim.o.columns
+    else
+        -- 'bottom-left' と不正値は画面左下に配置する
+        anchor, row, col = 'SW', vim.o.lines - vim.o.cmdheight, 0
     end
-    local col = cfg.window.col
-    if type(col) ~= 'number' then
-        col = 0
+    -- anchor は有効な4値の文字列のときだけ上書きする (不正値は position 由来に戻す)
+    if type(cfg.window.anchor) == 'string' and VALID_ANCHORS[cfg.window.anchor] then
+        anchor = cfg.window.anchor
+    end
+    if type(cfg.window.row) == 'number' then
+        row = cfg.window.row
+    end
+    if type(cfg.window.col) == 'number' then
+        col = cfg.window.col
     end
 
-    -- エディタ最下行に SW アンカーで配置 (リストは上に伸びる)
     local winid = vim.api.nvim_open_win(bufnr, true, {
         width = width,
         height = height,
@@ -393,7 +416,7 @@ function Picker:_ensure_window(rows)
         border = cfg.window.border,
         style = cfg.window.style,
         relative = cfg.window.relative,
-        anchor = cfg.window.anchor,
+        anchor = anchor,
     })
 
     self.bufnr = bufnr
@@ -568,11 +591,11 @@ function Picker:_help_lines()
     -- キー列の表示幅を揃える
     local key_width = 0
     for _, entry in ipairs(entries) do
-        key_width = math.max(key_width, vim.fn.strdisplaywidth(entry.key))
+        key_width = math.max(key_width, display_width(entry.key))
     end
     local lines = {}
     for _, entry in ipairs(entries) do
-        local pad = string.rep(' ', key_width - vim.fn.strdisplaywidth(entry.key) + 2)
+        local pad = string.rep(' ', key_width - display_width(entry.key) + 2)
         table.insert(lines, entry.key .. pad .. entry.desc)
     end
     return lines
@@ -596,9 +619,11 @@ function Picker:_on_help()
     local lines = self:_help_lines()
     local max_width = 0
     for _, line in ipairs(lines) do
-        max_width = math.max(max_width, vim.fn.strdisplaywidth(line))
+        -- タブや全角文字も含めた描画幅を display_width で統一して測る
+        max_width = math.max(max_width, display_width(line))
     end
-    local width = max_width + 2
+    -- 余白なしで最長行と同じ幅にする (最低1セル確保)
+    local width = math.max(1, max_width)
     local height = #lines
 
     local bufnr = vim.api.nvim_create_buf(false, true)
