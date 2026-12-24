@@ -79,6 +79,12 @@ require('bufctl').setup({
     row       = false, -- Window row; false uses the automatic placement.
     col       = false, -- Window column; false uses the automatic placement.
   },
+  highlights = {
+    indicator = { fg = '#89b4fa', bold = true },
+    modified  = { fg = '#f9e2af' },
+    term      = { fg = '#a6e3a1' },
+    nofile    = { link = 'Statement' },
+  },
 })
 ```
 
