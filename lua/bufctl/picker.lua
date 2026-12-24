@@ -23,12 +23,26 @@ function Picker.new()
     return self
 end
 
+-- BufCtl タイトル付きの通知を出す共通ヘルパー
+function Picker:_notify(msg, level)
+    vim.notify(msg, level, { title = "BufCtl" })
+end
+
+-- カーソル行に対応する item を返す。見つからなければ警告して nil
+function Picker:_selected_item()
+    local item = self.items[vim.fn.line(".")]
+    if not item then
+        self:_notify("Buffer info not found", vim.log.levels.WARN)
+    end
+    return item
+end
+
 -- ピッカーを開く。既にアクティブなら閉じて開き直す
 function Picker:open()
     self.items, self.longest = bufinfo.collect(self.pre_winid)
 
     if #self.items < 1 then
-        vim.notify("No buffers to show", vim.log.levels.WARN, { title = "BufCtl" })
+        self:_notify("No buffers to show", vim.log.levels.WARN)
         return
     end
 
@@ -118,24 +132,18 @@ function Picker:_render()
     vim.api.nvim_buf_clear_namespace(self.bufnr, ICON_NS, 0, -1)
 
     for i, item in ipairs(self.items) do
-        local ico = config.get().icons
-        -- prefix のバイト長 (▶+空白 or "  ") + アイコンバイト長 + 空白1 = ファイル名開始位置
-        local prefix_byte = #(item.is_current and (ico.current .. " ") or "  ")
-        local icon_byte = #item.icon
-        local name_start = prefix_byte + icon_byte + 1
-        local name_end = name_start + #item.name
         local name_hl = item.is_term and 'BufCtlTermName' or 'Normal'
 
         -- ファイル名部分のハイライト (端末は緑色)
-        vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, name_start, {
-            end_col = name_end,
+        vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, item.name_start, {
+            end_col = item.name_end,
             hl_group = name_hl,
             priority = 100,
         })
         -- devicon 由来のハイライト (アイコンの色をファイル種別で変える)
         if item.icon_hl then
-            vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, prefix_byte, {
-                end_col = prefix_byte + icon_byte,
+            vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, item.icon_start, {
+                end_col = item.name_start - 1,
                 hl_group = item.icon_hl,
                 priority = 200,
             })
@@ -151,10 +159,11 @@ function Picker:_apply_highlights()
     vim.fn.matchadd('BufCtlModified', '\\v', 10, 8)
 
     local hl = config.get().highlights
-    vim.cmd("hi! def link BufCtlNoFile " .. hl.nofile.link)
-    vim.cmd(string.format("hi BufCtlIndicator guifg=%s gui=%s", hl.indicator.fg, hl.indicator.bold and 'bold' or 'NONE'))
-    vim.cmd(string.format("hi BufCtlModified guifg=%s", hl.modified.fg))
-    vim.cmd(string.format("hi BufCtlTermName guifg=%s", hl.term.fg))
+    -- デフォルトリンクと各ハイライトグループを定義 (見た目は従来どおり)
+    vim.api.nvim_set_hl(0, 'BufCtlNoFile', { link = hl.nofile.link, default = true })
+    vim.api.nvim_set_hl(0, 'BufCtlIndicator', { fg = hl.indicator.fg, bold = hl.indicator.bold and true or false })
+    vim.api.nvim_set_hl(0, 'BufCtlModified', { fg = hl.modified.fg })
+    vim.api.nvim_set_hl(0, 'BufCtlTermName', { fg = hl.term.fg })
 end
 
 -- カーソル非表示 / cursorline / 行頭固定
@@ -166,6 +175,12 @@ function Picker:_setup_cursor()
     vim.wo[self.winid].winhighlight = "Cursor:NormalFloat"
     vim.wo[self.winid].cursorline = true
 
+    -- 再オープン時に重複登録しないよう、既存のバッファローカル autocmd を消してから登録
+    vim.api.nvim_clear_autocmds({
+        group = augroup,
+        buffer = self.bufnr,
+        event = 'CursorMoved',
+    })
     -- カーソルを行頭に固定 (選択行がわかりやすくなる)
     vim.api.nvim_create_autocmd('CursorMoved', {
         group = augroup,
@@ -197,43 +212,37 @@ end
 
 -- Enter: 選択行のバッファに移動
 function Picker:_on_enter()
-    local linenr = vim.fn.line(".")
-    local item = self.items[linenr]
-
+    local item = self:_selected_item()
     if not item then
-        vim.notify("Buffer info not found", vim.log.levels.WARN, { title = "BufCtl" })
         return
     end
 
     self:close()
     vim.fn.win_gotoid(self.pre_winid)
     vim.cmd("b " .. item.bufnr)
-    vim.notify("Switched to " .. item.name, vim.log.levels.INFO, { title = "BufCtl" })
+    self:_notify("Switched to " .. item.name, vim.log.levels.INFO)
 end
 
 -- D: 選択行のバッファを削除 (条件付き)
 function Picker:_on_delete()
-    local linenr = vim.fn.line(".")
-    local item = self.items[linenr]
-
+    local item = self:_selected_item()
     if not item then
-        vim.notify("Buffer info not found", vim.log.levels.WARN, { title = "BufCtl" })
         return
     end
     -- カレントバッファと端末バッファは削除不可
     if item.is_current then
-        vim.notify("Cannot delete the current buffer", vim.log.levels.ERROR, { title = "BufCtl" })
+        self:_notify("Cannot delete the current buffer", vim.log.levels.ERROR)
         return
     end
     if item.is_term then
-        vim.notify("Cannot delete a terminal buffer", vim.log.levels.ERROR, { title = "BufCtl" })
+        self:_notify("Cannot delete a terminal buffer", vim.log.levels.ERROR)
         return
     end
     -- 変更ありバッファは確認を取る
     if item.is_modified then
         local ok = vim.fn.input("[BufCtl] " .. item.name .. " has unsaved changes. Press y to delete > ") == 'y'
         if not ok then
-            vim.notify("Deletion cancelled", vim.log.levels.INFO, { title = "BufCtl" })
+            self:_notify("Deletion cancelled", vim.log.levels.INFO)
             return
         end
     end
@@ -247,14 +256,16 @@ function Picker:_on_delete()
         return
     end
 
-    -- 再描画してウィンドウサイズを更新
+    self:_refresh_after_delete()
+end
+
+-- 削除後の再描画とウィンドウサイズ更新
+function Picker:_refresh_after_delete()
     self:_render()
-    local cfg = config.get()
-    local win_config = {
+    vim.api.nvim_win_set_config(self.winid, {
         height = #self.items,
         width = self.longest + 2,
-    }
-    vim.api.nvim_win_set_config(self.winid, win_config)
+    })
     vim.api.nvim_set_option_value('signcolumn', 'no', { win = self.winid })
 end
 
