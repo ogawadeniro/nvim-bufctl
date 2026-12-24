@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Neovim ${{ matrix.nvim }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nvim:
+          - v0.9.5
+          - v0.10.4
+          - v0.11.0
+          - stable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Neovim
+        uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+      - name: Run tests
+        run: make test
+      - name: Generate help tags
+        run: nvim --headless --clean -c "helptags doc" -c "q"
+      - name: Check health
+        run: nvim --headless --clean --cmd "set rtp+=." -c "checkhealth bufctl" -c "qa!"

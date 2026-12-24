@@ -9,9 +9,15 @@ lua/bufctl/
 ├── init.lua      Public API: `M.setup(opts)`, `M.open()`, `:BufCtl` command, `<leader>b` keymap
 ├── config.lua    Configuration with defaults; `setup()` rebuilds from defaults on every call
 ├── bufinfo.lua   Buffer info collection (pure data, no UI)
-└── picker.lua    Float window picker class (window lifecycle, rendering, keymaps, actions)
+├── picker.lua    Float window picker class (window lifecycle, rendering, keymaps, actions)
+└── health.lua    `:checkhealth bufctl` checks (version, deps, config)
 plugin/
 └── bufctl.lua    Auto-loaded: `require('bufctl')`
+doc/
+└── bufctl.txt    Vim help (`:help bufctl`)
+.github/
+└── workflows/
+    └── test.yml  GitHub Actions CI (tests Neovim 0.9.5 to latest)
 ```
 
 ## Entrypoints
@@ -57,8 +63,17 @@ Run the test suite with:
 nvim --headless --cmd "set rtp+=." -l tests/run.lua
 ```
 
-No test framework dependency — runner is plain Lua with Neovim API. Exit code 0 = all pass.
+or `make test`. No test framework dependency — runner is plain Lua with Neovim API. Exit code 0 = all pass.
 
-## No tooling
+CI runs the suite on GitHub Actions (`.github/workflows/test.yml`) across Neovim 0.9.5, 0.10.4, 0.11.0, and stable.
 
-No build step, formatter, linter, or CI.
+Verify the health check and help tags locally:
+
+```bash
+nvim --headless --clean --cmd "set rtp+=." -c "checkhealth bufctl" -c "qa!"
+nvim --headless --clean -c "helptags doc" -c "q"
+```
+
+## Tooling
+
+No build step, formatter, or linter. CI runs the tests via GitHub Actions.

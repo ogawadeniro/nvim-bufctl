@@ -79,6 +79,12 @@ require('bufctl').setup({
     row       = false, -- Window row; false uses the automatic placement.
     col       = false, -- Window column; false uses the automatic placement.
   },
+  highlights = {
+    indicator = { fg = '#89b4fa', bold = true },
+    modified  = { fg = '#f9e2af' },
+    term      = { fg = '#a6e3a1' },
+    nofile    = { link = 'Statement' },
+  },
 })
 ```
 
@@ -105,3 +111,13 @@ require('bufctl').open()
 ## Dependencies
 
 - `nvim-web-devicons` (optional) — file-type icons in the picker. Gracefully skipped if absent.
+
+## Help
+
+See `:help bufctl` for the full documentation (setup, defaults, keymaps, commands).
+
+To verify your environment (Neovim version, optional dependencies, module loading, and configuration), run:
+
+```vim
+:checkhealth bufctl
+```

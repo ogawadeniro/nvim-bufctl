@@ -1258,6 +1258,110 @@ suite("コマンド・キーマップ", function()
 end)
 
 ----------------------------------------------------------------------
+-- ヘルスチェック (health.lua)
+----------------------------------------------------------------------
+suite("health.lua", function()
+  local ok, health = pcall(require, "bufctl.health")
+  assert_true(ok, "require('bufctl.health') がエラーなく完了する")
+  if ok then
+    assert_eq(type(health.check), "function", "health.check が存在する")
+    -- ヘッドレス環境でも check() がエラーで落ちないことを確認する
+    local check_ok, check_err = pcall(health.check)
+    assert_true(check_ok, "check() がエラーなく実行できる" .. (check_ok and "" or (": " .. vim.inspect(check_err))))
+
+    -- 呼び出し内容を記録する vim.health のモックを作る
+    local function make_mock()
+      local calls = { start = {}, ok = {}, info = {}, error = {} }
+      local mock = {}
+      for _, name in ipairs({ "start", "ok", "info", "error" }) do
+        mock[name] = function(msg)
+          table.insert(calls[name], msg)
+        end
+      end
+      return mock, calls
+    end
+
+    -- 呼び出し一覧の中に指定文字列を含むメッセージがあるか探す
+    local function has_message(messages, needle)
+      for _, msg in ipairs(messages) do
+        if type(msg) == "string" and msg:find(needle, 1, true) then
+          return true
+        end
+      end
+      return false
+    end
+
+    -- 元の状態を保存してテスト後に戻せるようにする
+    local orig_health = vim.health
+    local orig_version = vim.version
+    local orig_config = package.loaded["bufctl.config"]
+    if orig_config == nil then
+      orig_config = require("bufctl.config")
+    end
+
+    -- 正常時: ok が呼ばれ error は呼ばれない
+    local mock, calls = make_mock()
+    vim.health = mock
+    local normal_ok, normal_err = pcall(health.check)
+    assert_true(normal_ok, "モック環境で check() がエラーなく実行できる" .. (normal_ok and "" or (": " .. vim.inspect(normal_err))))
+    assert_eq(#calls.start, 1, "正常時に start が1回呼ばれる")
+    assert_true(#calls.ok > 0, "正常時は ok が呼ばれる")
+    assert_eq(#calls.error, 0, "正常時は error が呼ばれない")
+
+    -- バージョン不足時: error が呼ばれる
+    mock, calls = make_mock()
+    vim.health = mock
+    vim.version = function()
+      return { major = 0, minor = 9, patch = 4 }
+    end
+    local old_ok, old_err = pcall(health.check)
+    assert_true(old_ok, "バージョン不足時も check() がエラーで落ちない" .. (old_ok and "" or (": " .. vim.inspect(old_err))))
+    assert_true(has_message(calls.error, "too old"), "バージョン不足時は error が呼ばれる")
+    vim.version = orig_version
+
+    -- 設定欠損時: error が呼ばれる
+    mock, calls = make_mock()
+    vim.health = mock
+    package.loaded["bufctl.config"] = {
+      get = function()
+        return { icons = {}, window = {} }
+      end,
+    }
+    local missing_ok, missing_err = pcall(health.check)
+    assert_true(missing_ok, "設定欠損時も check() がエラーで落ちない" .. (missing_ok and "" or (": " .. vim.inspect(missing_err))))
+    assert_true(has_message(calls.error, "configuration is incomplete"), "設定欠損時は error が呼ばれる")
+    package.loaded["bufctl.config"] = orig_config
+
+    -- vim.health の API が欠けている場合は安全に return する
+    vim.health = { start = function() end }
+    local partial_ok, partial_err = pcall(health.check)
+    assert_true(partial_ok, "health API 欠損時も check() がエラーで落ちない" .. (partial_ok and "" or (": " .. vim.inspect(partial_err))))
+
+    -- 後始末: 元の状態に戻す
+    vim.health = orig_health
+    vim.version = orig_version
+    package.loaded["bufctl.config"] = orig_config
+  end
+end)
+
+----------------------------------------------------------------------
+-- vimdoc ヘルプ (doc/bufctl.txt)
+----------------------------------------------------------------------
+suite("doc/bufctl.txt", function()
+  local doc_path = repo_root .. "/doc/bufctl.txt"
+  assert_eq(vim.fn.filereadable(doc_path), 1, "doc/bufctl.txt が存在する")
+  local content = table.concat(vim.fn.readfile(doc_path), "\n")
+  assert_true(content:find("*bufctl.txt*", 1, true) ~= nil, "*bufctl.txt* タグが含まれる")
+  assert_true(content:find("*bufctl*", 1, true) ~= nil, "*bufctl* タグが含まれる")
+  assert_true(content:find("*bufctl-setup*", 1, true) ~= nil, "*bufctl-setup* タグが含まれる")
+  assert_true(content:find("*bufctl-keymaps*", 1, true) ~= nil, "*bufctl-keymaps* タグが含まれる")
+  -- デフォルト設定の一部が記載されているか確認する
+  assert_true(content:find("max_width = 80", 1, true) ~= nil, "デフォルトの window.max_width が記載されている")
+  assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
+  assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
+end)
+
+----------------------------------------------------------------------
 -- 結果
 ----------------------------------------------------------------------
 io.write(string.format("\n=== %d passed, %d failed ===\n", passed, failed))

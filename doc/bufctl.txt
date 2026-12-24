@@ -1,0 +1,164 @@
+*bufctl.txt*  Buffer picker plugin for Neovim
+                                                               *bufctl*
+
+==============================================================================
+CONTENTS                                                *bufctl-contents*
+
+  1. Introduction .................... |bufctl-introduction|
+  2. Requirements .................... |bufctl-requirements|
+  3. Installation .................... |bufctl-installation|
+  4. Setup ........................... |bufctl-setup|
+  5. Keymaps ......................... |bufctl-keymaps|
+  6. Commands and API ................ |bufctl-commands|
+  7. Configuration notes ............. |bufctl-config|
+  8. Health check .................... |bufctl-health|
+
+==============================================================================
+1. INTRODUCTION                                         *bufctl-introduction*
+
+BufCtl lists open buffers in a floating window and lets you switch,
+split, open in a new tab, or delete the selected buffer.
+
+By default the picker is opened with `<leader>b` (see |bufctl-keymaps|).
+
+==============================================================================
+2. REQUIREMENTS                                         *bufctl-requirements*
+
+  - Neovim 0.9.5 or later.
+  - |nvim-web-devicons| (optional): file-type icons in the picker. The
+    plugin works without it and falls back to plain icons.
+
+==============================================================================
+3. INSTALLATION                                         *bufctl-installation*
+
+lazy.nvim: >
+    {
+      'ogawadeniro/nvim-bufctl',
+      keys = { '<leader>b' },
+      config = true,
+    }
+
+packer.nvim: >
+    use {
+      'ogawadeniro/nvim-bufctl',
+      config = function()
+        require('bufctl').setup()
+      end,
+    }
+
+vim-plug: >
+    Plug 'ogawadeniro/nvim-bufctl'
+
+vim.pack.add (Neovim built-in): >
+    vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
+
+==============================================================================
+4. SETUP                                                    *bufctl-setup*
+
+An explicit setup call is required: >
+
+    require('bufctl').setup({
+      icons = {
+        dir      = "󰉋",
+        term     = "",
+        file     = "",
+        current  = "▶",
+        modified = "",
+      },
+      keymaps = {
+        open   = '<leader>b',
+        select = '<Enter>',
+        split  = 's', -- Open the selected buffer in a horizontal split.
+        vsplit = 'v', -- Open the selected buffer in a vertical split.
+        tab    = 't', -- Open the selected buffer in a new tab.
+        delete = 'D',
+        close  = { 'q', '<Esc>' }, -- Must be a table.
+      },
+      window = {
+        border    = 'rounded',
+        style     = 'minimal',
+        relative  = 'editor',
+        anchor    = 'SW',
+        max_width = 80, -- Max display width in cells; longer rows end with '…'.
+        row       = false, -- Window row; false uses the automatic placement.
+        col       = false, -- Window column; false uses the automatic placement.
+      },
+      highlights = {
+        indicator = { fg = '#89b4fa', bold = true },
+        modified  = { fg = '#f9e2af' },
+        term      = { fg = '#a6e3a1' },
+        nofile    = { link = 'Statement' },
+      },
+    })
+
+All fields shown above are the defaults; omit any key to keep the default.
+
+Calling `setup()` again rebuilds the configuration from the defaults merged
+with the options of that call, so overrides from a previous `setup()` are
+not carried over. Calling `setup({})` resets everything to the defaults.
+
+`row` and `col` are relative to `anchor` (default 'SW'): with 'SW', `row`
+is the window's bottom edge and `col` its left edge. To place the picker at
+the top-left instead, set `anchor = 'NW'` with e.g. `row = 1, col = 1`.
+Passing `row = false` / `col = false` returns to the automatic placement.
+
+==============================================================================
+5. KEYMAPS                                                *bufctl-keymaps*
+
+Keymaps in the picker float window (all configurable via
+|bufctl-setup|):
+
+  Key            Action ~
+  `<leader>b`    Open the picker (configurable via keymaps.open)
+  `<Enter>`      Switch to the selected buffer
+  `s`            Open the selected buffer in a horizontal split
+  `v`            Open the selected buffer in a vertical split
+  `t`            Open the selected buffer in a new tab
+  `D`            Delete the selected buffer (confirms if modified)
+  `q` / `<Esc>`  Close the picker
+
+==============================================================================
+6. COMMANDS AND API                                    *bufctl-commands*
+
+Open the picker with the command: >
+
+    :BufCtl
+
+Or from Lua: >
+
+    require('bufctl').open()
+
+==============================================================================
+7. CONFIGURATION NOTES                                   *bufctl-config*
+
+Custom setup example: >
+
+    require('bufctl').setup({
+      keymaps = { open = '<leader>p' },
+      window = { max_width = 60, anchor = 'NW', row = 1, col = 1 },
+      icons = { current = '>' },
+    })
+
+Same-name buffers:
+When multiple open buffers share the same file name, the picker shows them
+with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them
+apart.
+
+Icon spacing:
+Icon strings should not contain leading or trailing spaces; the plugin adds
+the spacing when rendering rows. `dir`, `term`, `file`, and `current` are
+followed by a space, while `modified` is preceded by a space, so trailing
+spaces on the former or a leading space on `modified` in custom icons would
+double the spacing.
+
+==============================================================================
+8. HEALTH CHECK                                           *bufctl-health*
+
+Run: >
+
+    :checkhealth bufctl
+
+This checks the Neovim version, optional |nvim-web-devicons| availability,
+module loading, and configuration.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:
