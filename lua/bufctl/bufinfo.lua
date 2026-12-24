@@ -142,19 +142,18 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        -- 先頭2セルを固定スロットにする
-        -- 1列目: カレント行は current アイコン、未カレント行は半角スペース
-        -- 2列目: 区切り用の半角スペース (常に1セル固定)
-        -- 固定2セルにすることで、直後のファイルタイプアイコンの列が常に揃う
-        -- 変更ありバッファはアイコンではなく名前の文字色で示す (picker 側で着色)
-        local prefix = (is_current and ico.current or " ") .. " "
+        -- 状態 (カレント・変更あり) はアイコンや先頭スペースではなく、
+        -- picker 側で名前の文字スタイル・色として示す
+        local is_nofile = raw_name == "No Name"
 
-        -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
-        local text = prefix .. icon .. " " .. display_name
+        -- 表示行を構築: 先頭からファイルタイプアイコンを置き、その後に区切りスペースと名前を続ける
+        -- (extmark 計算のためバイト単位で揃える必要あり)
+        local text = icon .. " " .. display_name
         longest = math.max(longest, #text)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
-        local icon_start = #prefix
+        -- 全行でアイコンが左端の1列目に揃う
+        local icon_start = 0
         local icon_end = icon_start + #icon
         local name_start = icon_end + 1
         local name_end = name_start + #display_name
@@ -166,6 +165,8 @@ function M.collect(pre_winid)
             is_current = is_current,
             is_modified = is_modified,
             is_term = is_term,
+            -- 無名バッファ判定 (picker のスタイル選択で使う)
+            is_nofile = is_nofile,
             icon = icon,
             icon_hl = icon_hl,
             icon_start = icon_start,

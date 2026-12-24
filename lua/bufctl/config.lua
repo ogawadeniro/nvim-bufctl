@@ -11,9 +11,11 @@ local defaults = {
         dir = "󰉋",
         term = "",
         file = "",
+        -- current は互換性のため残しているが表示には使わない
+        -- (カレントバッファは名前の下線 highlights.current で示す)
         current = "▶",
         -- modified は互換性のため残しているが表示には使わない
-        -- (変更ありバッファは名前の文字色 highlights.modified で示す)
+        -- (変更ありバッファは名前の太字 highlights.modified で示す)
         modified = "",
     },
     -- フロートウィンドウの設定 (nvim_open_win に渡す)
@@ -46,12 +48,18 @@ local defaults = {
         help = 'g?',
         close = { 'q', '<Esc>' },
     },
-    -- ハイライトグループの色設定
+    -- バッファ名の状態表示に使う文字スタイル・色の設定 (組み合わせ可能)
     highlights = {
-        indicator = { fg = '#89b4fa', bold = true },
-        modified = { fg = '#f9e2af' },
+        -- カレントバッファの名前を下線にする
+        current = { underline = true },
+        -- 変更ありバッファの名前を太字にする
+        modified = { bold = true },
+        -- 端末バッファの名前の色
         term = { fg = '#a6e3a1' },
-        nofile = { link = 'Statement' },
+        -- 無名バッファ (No Name) の名前の色
+        nofile = { fg = '#6c7086' },
+        -- indicator は後方互換のため残しているが表示には使わない
+        indicator = { fg = '#89b4fa', bold = true },
     },
 }
 

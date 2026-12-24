@@ -789,7 +789,39 @@ function Picker:_ensure_window(rows, skip_toggle)
     return true
 end
 
--- バッファに行を書き込み、devicon の色を extmark で設定する
+-- 複数のハイライト定義テーブルを nil / 非テーブルを無視して順に上書きマージする
+local function merge_hl_specs(...)
+    local spec = {}
+    for _, part in ipairs({ ... }) do
+        if type(part) == 'table' then
+            spec = vim.tbl_extend('force', spec, part)
+        end
+    end
+    return spec
+end
+
+-- item の状態から名前用ハイライトグループ名を決定的に組み立てる
+-- ベース (Normal / Term / NoFile) + 属性サフィックス (なし / Current / Modified / CurrentModified)
+-- @param item table: bufinfo.collect() の item
+-- @return string: ハイライトグループ名
+local function name_hl_group(item)
+    local base = 'Normal'
+    if item.is_term then
+        base = 'Term'
+    elseif item.is_nofile then
+        base = 'NoFile'
+    end
+    local suffix = ''
+    if item.is_current then
+        suffix = suffix .. 'Current'
+    end
+    if item.is_modified then
+        suffix = suffix .. 'Modified'
+    end
+    return 'BufCtlName' .. base .. suffix
+end
+
+-- バッファに行を書き込み、devicon の色と名前の状態スタイルを extmark で設定する
 -- @param rows table[]?: _layout() の結果。省略時は都度計算する
 function Picker:_render(rows)
     rows = rows or self:_layout()
@@ -808,18 +840,9 @@ function Picker:_render(rows)
 
     for i, row in ipairs(rows) do
         local item = self.items[i]
-        -- 名前の文字色: 変更ありは黄色、変更なしの端末は緑、その他は通常色
-        -- (No Name の matchadd より priority 100 が高いため、変更あり No Name も黄色になる)
-        local name_hl
-        if item.is_modified then
-            name_hl = 'BufCtlModified'
-        elseif item.is_term then
-            name_hl = 'BufCtlTermName'
-        else
-            name_hl = 'Normal'
-        end
-
-        -- ファイル名部分のハイライト (変更ありは黄色、端末は緑色)
+        -- 名前のハイライト: ベース色 (通常/端末/無名) と属性 (カレント=下線/変更あり=太字) の
+        -- 組み合わせを1つのグループにまとめて extmark で付与する
+        local name_hl = name_hl_group(item)
         vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, row.name_start, {
             end_col = row.name_end,
             hl_group = name_hl,
@@ -836,26 +859,30 @@ function Picker:_render(rows)
     end
 end
 
--- matchadd とハイライトグループの定義 (pattern ベースの簡易着色)
+-- 名前用ハイライトグループの定義 (設定変更を反映できるよう毎回 default なしで定義する)
 function Picker:_apply_highlights()
+    -- 古い matchadd が残っていれば掃除する (状態表示は extmark に一本化済み)
     vim.fn.clearmatches(self.winid)
-    -- 無名バッファのみ着色 (名前なし行の見た目を分かりやすくする)
-    vim.fn.matchadd('BufCtlNoFile', '\\vNo Name$', 11, 5)
-    -- カレント行のアイコンは設定値に追従させる (modified は名前の文字色なので matchadd しない)
-    -- 空文字列だと空パターンが全行にマッチするため、その場合は登録しない
-    local icons = config.get().icons
-    if icons.current and icons.current ~= '' then
-        -- 正規表現メタ文字を含むカスタムアイコンでも壊れないよう \V でリテラル扱いにする
-        local pattern = '^\\V' .. vim.fn.escape(icons.current, '\\')
-        vim.fn.matchadd('BufCtlIndicator', pattern, 10, 7)
-    end
 
-    local hl = config.get().highlights
-    -- デフォルトリンクと各ハイライトグループを定義 (BufCtlModified は名前の文字色)
-    vim.api.nvim_set_hl(0, 'BufCtlNoFile', { link = hl.nofile.link, default = true })
-    vim.api.nvim_set_hl(0, 'BufCtlIndicator', { fg = hl.indicator.fg, bold = hl.indicator.bold and true or false })
-    vim.api.nvim_set_hl(0, 'BufCtlModified', { fg = hl.modified.fg })
-    vim.api.nvim_set_hl(0, 'BufCtlTermName', { fg = hl.term.fg })
+    local hl = config.get().highlights or {}
+    -- ベース色と属性の組み合わせごとにグループを定義する
+    local bases = {
+        { name = 'Normal', spec = {} },
+        { name = 'Term', spec = hl.term },
+        { name = 'NoFile', spec = hl.nofile },
+    }
+    local suffixes = {
+        { suffix = '', attrs = {} },
+        { suffix = 'Current', attrs = hl.current },
+        { suffix = 'Modified', attrs = hl.modified },
+        { suffix = 'CurrentModified', attrs = merge_hl_specs(hl.current, hl.modified) },
+    }
+    for _, base in ipairs(bases) do
+        for _, attr in ipairs(suffixes) do
+            local spec = merge_hl_specs(base.spec, attr.attrs)
+            vim.api.nvim_set_hl(0, 'BufCtlName' .. base.name .. attr.suffix, spec)
+        end
+    end
 end
 
 -- カーソル非表示 / cursorline / 行頭固定
