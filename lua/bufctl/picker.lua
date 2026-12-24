@@ -37,7 +37,7 @@ function Picker:_selected_item()
     return item
 end
 
--- ピッカーを開く。既にアクティブなら閉じて開き直す
+-- ピッカーを開く。既にアクティブなら閉じて終了する (トグル)
 function Picker:open()
     self.items, self.longest = bufinfo.collect(self.pre_winid)
 
@@ -46,7 +46,11 @@ function Picker:open()
         return
     end
 
-    self:_ensure_window()
+    -- アクティブな状態で再度開かれた場合は閉じるため、描画処理は続けない
+    if not self:_ensure_window() then
+        return
+    end
+
     self:_render()
     self:_apply_highlights()
     self:_setup_keymaps()
@@ -72,19 +76,20 @@ function Picker:_is_valid()
 end
 
 -- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
+-- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
 function Picker:_ensure_window()
     local is_shown = self:_is_valid()
     local is_active = is_shown and vim.api.nvim_get_current_win() == self.winid
 
     if is_active then
-        -- 再度 <leader>b されたら閉じて開き直し
+        -- 再度 <leader>b されたら閉じる (トグル)
         self:close()
-        return
+        return false
     end
 
     if is_shown then
         vim.fn.win_gotoid(self.winid)
-        return
+        return true
     end
 
     local cfg = config.get()
@@ -114,6 +119,7 @@ function Picker:_ensure_window()
     -- グローバルに保存して再表示時に再利用できるようにする
     vim.g.bufctl_bufnr = bufnr
     vim.g.bufctl_winid = winid
+    return true
 end
 
 -- バッファに行を書き込み、devicon の色を extmark で設定する
