@@ -2474,18 +2474,18 @@ suite("picker.lua (キーマップヘルプ)", function()
     local content = table.concat(help_lines, "\n")
     local cfg = config.get()
     local close_keys = table.concat(cfg.keymaps.close, " / ")
-    -- セクションヘッダと単一スペース区切りのキー行を確認する
+    -- セクションヘッダは0列目、配下の行は2スペースインデント、キー行は単一スペース区切りで確認する
     assert_eq(help_lines[1], "Key maps:", prefix .. "の先頭が Key maps: ヘッダ")
     local expected_key_lines = {
-      cfg.keymaps.select .. " Switch to selected buffer",
-      cfg.keymaps.split .. " Open in horizontal split",
-      cfg.keymaps.vsplit .. " Open in vertical split",
-      cfg.keymaps.tab .. " Open in new tab",
-      cfg.keymaps.delete .. " Delete buffer",
-      cfg.keymaps.preview .. " Preview selected buffer",
-      cfg.keymaps.preview_focus .. " Toggle picker/preview focus",
-      cfg.keymaps.help .. " Show keymap help",
-      close_keys .. " Close picker",
+      "  " .. cfg.keymaps.select .. " Switch to selected buffer",
+      "  " .. cfg.keymaps.split .. " Open in horizontal split",
+      "  " .. cfg.keymaps.vsplit .. " Open in vertical split",
+      "  " .. cfg.keymaps.tab .. " Open in new tab",
+      "  " .. cfg.keymaps.delete .. " Delete buffer",
+      "  " .. cfg.keymaps.preview .. " Preview selected buffer",
+      "  " .. cfg.keymaps.preview_focus .. " Toggle picker/preview focus",
+      "  " .. cfg.keymaps.help .. " Show keymap help",
+      "  " .. close_keys .. " Close picker",
     }
     for _, expected_line in ipairs(expected_key_lines) do
       local found = false
@@ -2494,7 +2494,7 @@ suite("picker.lua (キーマップヘルプ)", function()
           found = true
         end
       end
-      assert_true(found, prefix .. "にキー行 " .. expected_line .. " が単一スペース区切りで含まれる")
+      assert_true(found, prefix .. "にインデント付きキー行 " .. expected_line .. " が単一スペース区切りで含まれる")
     end
     -- バッファ状態のラベル行はあるが、説明単語は書かず実際のスタイルを extmark で付ける
     local styles_idx = nil
@@ -2507,6 +2507,44 @@ suite("picker.lua (キーマップヘルプ)", function()
     if styles_idx then
       assert_true(styles_idx > 1 and help_lines[styles_idx - 1] == "",
         prefix .. "の Buffer styles: の直前に空行が1行入る")
+      -- ヘッダは0列目、直後の各行とキー行は先頭に半角スペース2つが付く
+      assert_true(help_lines[styles_idx]:sub(1, 1) ~= " ",
+        prefix .. "の Buffer styles: ヘッダはインデントなし")
+      assert_eq(help_lines[1]:sub(1, 1) ~= " ", true,
+        prefix .. "の Key maps: ヘッダはインデントなし")
+      for _, line in ipairs(help_lines) do
+        if line ~= "" and line ~= "Key maps:" and line ~= "Buffer styles:" then
+          assert_true(line:sub(1, 2) == "  ",
+            prefix .. "の行 " .. line .. " が2スペースで始まる")
+          assert_true(line:sub(1, 3) ~= "   ",
+            prefix .. "の行 " .. line .. " のインデントが2スペースのみ")
+        end
+      end
+      -- キー行は "  " .. key .. " " .. desc の形式 (列揃えなし) である
+      local key_rows = 0
+      for i = 2, styles_idx - 2 do
+        local line = help_lines[i]
+        assert_true(line:sub(1, 2) == "  ", prefix .. "のキー行が2スペースで始まる")
+        local matched_key = false
+        for _, entry in ipairs({
+          cfg.keymaps.select .. " Switch to selected buffer",
+          cfg.keymaps.split .. " Open in horizontal split",
+          cfg.keymaps.vsplit .. " Open in vertical split",
+          cfg.keymaps.tab .. " Open in new tab",
+          cfg.keymaps.delete .. " Delete buffer",
+          cfg.keymaps.preview .. " Preview selected buffer",
+          cfg.keymaps.preview_focus .. " Toggle picker/preview focus",
+          cfg.keymaps.help .. " Show keymap help",
+          close_keys .. " Close picker",
+        }) do
+          if line == "  " .. entry then
+            matched_key = true
+          end
+        end
+        assert_true(matched_key, prefix .. "のキー行 " .. line .. " が形式に一致する")
+        key_rows = key_rows + 1
+      end
+      assert_eq(key_rows, #expected_key_lines, prefix .. "のキー行数が一致する")
     end
     for _, forbidden in ipairs({
       "underlined", "yellow", "green", "muted/disabled color",
@@ -2563,19 +2601,19 @@ suite("picker.lua (キーマップヘルプ)", function()
     for _, style in ipairs(expected_styles) do
       local label_row = nil
       for i, line in ipairs(help_lines) do
-        if line == style.label then
+        if line == "  " .. style.label then
           label_row = i
         end
       end
       assert_true(label_row ~= nil,
-        prefix .. "にインデントなしのラベル行 " .. style.label .. " が含まれる")
+        prefix .. "に2スペースインデントしたラベル行 " .. style.label .. " が含まれる")
       if label_row then
         local matched = find_mark_at(label_row - 1)
         assert_true(matched ~= nil, prefix .. "の " .. style.label .. " 行に extmark が付く")
         if matched then
-          assert_eq(matched[3], 0,
-            prefix .. "の " .. style.label .. " extmark の開始列が 0")
-          assert_eq(matched[4].end_col, #style.label,
+          assert_eq(matched[3], 2,
+            prefix .. "の " .. style.label .. " extmark の開始列が 2 (インデントを除く)")
+          assert_eq(matched[4].end_col, 2 + #style.label,
             prefix .. "の " .. style.label .. " extmark はラベル文字列のみを覆う")
           assert_eq(matched[4].hl_group, style.hl,
             prefix .. "の " .. style.label .. " extmark の hl_group が一致する")
@@ -2778,7 +2816,7 @@ suite("picker.lua (キーマップヘルプ)", function()
     local custom_lines = vim.api.nvim_buf_get_lines(custom_hl_help_bufnr, 0, -1, false)
     local modified_row = nil
     for i, line in ipairs(custom_lines) do
-      if line == "Modified buffer" then
+      if line == "  Modified buffer" then
         modified_row = i
       end
     end
@@ -3145,12 +3183,12 @@ suite("picker.lua (バッファプレビュー)", function()
   local help_lines = picker_custom:_help_lines()
   local help_content = table.concat(help_lines, "\n")
   assert_eq(help_lines[1], "Key maps:", "_help_lines() の先頭が Key maps: ヘッダ")
-  assert_true(help_content:find("K Preview selected buffer", 1, true) ~= nil,
-    "ヘルプ内容にカスタム preview キーの単一スペース区切り行が含まれる")
+  assert_true(help_content:find("  K Preview selected buffer", 1, true) ~= nil,
+    "ヘルプ内容にカスタム preview キーの2スペースインデント付き単一スペース区切り行が含まれる")
   assert_true(help_content:find("Toggle picker/preview focus", 1, true) ~= nil,
     "ヘルプ内容にフォーカス切り替えの説明が含まれる")
-  assert_true(help_content:find("Buffer styles:\nCurrent buffer", 1, true) ~= nil,
-    "ヘルプ内容に Buffer styles: ヘッダとインデントなしのラベルが含まれる")
+  assert_true(help_content:find("Buffer styles:\n  Current buffer", 1, true) ~= nil,
+    "ヘルプ内容に Buffer styles: ヘッダと2スペースインデントのラベルが含まれる")
   assert_true(run_buf_map(custom_bufnr, "K"), "カスタム preview キー K が登録されている")
   assert_true(picker_custom.preview_winid ~= nil
     and vim.api.nvim_win_is_valid(picker_custom.preview_winid),
