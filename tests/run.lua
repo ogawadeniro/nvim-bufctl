@@ -5168,6 +5168,14 @@ suite("doc/bufctl.txt", function()
   assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
   assert_true(content:find("focusable floating window", 1, true) ~= nil,
     "プレビューがフォーカス可能なフロートであることが記載されている")
+  assert_true(content:find("BufCtl Help", 1, true) ~= nil,
+    "ヘルプウィンドウのタイトルが記載されている")
+  assert_true(content:find("BufCtl Preview", 1, true) ~= nil,
+    "プレビューウィンドウのタイトルが記載されている")
+  assert_true(content:find("left-aligned title", 1, true) ~= nil,
+    "各ウィンドウのタイトルが左寄せで表示されることが記載されている")
+  assert_true(content:find("help (default `g?`) shows the currently configured keymaps in a\nfloating window next to the picker", 1, true) ~= nil,
+    "ヘルプがピッカーの隣に表示されることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
 end)
 

@@ -146,8 +146,17 @@ Keymaps in the picker float window (all configurable via
   `q` / `<Esc>`  Close the picker
 
 The keymap help (default `g?`) shows the currently configured keymaps in a
-floating window. Press `q`, `<Esc>`, or `g?` again to close the help and
-return to the picker.
+floating window next to the picker. It is placed on the side with the wider
+remaining space (right on a tie), touching the picker's outer border with no
+gap so their borders do not overlap. Vertically it is aligned with the
+picker's top or bottom according to the picker's anchor and clamped inside
+the available area (excluding the tabline, statusline, and command line); on
+very narrow layouts it is clamped to stay on screen. Press `q`, `<Esc>`, or
+`g?` again to close the help and return to the picker.
+
+When a border is drawn, each floating window shows a left-aligned title on
+its top border: `BufCtl` for the picker, `BufCtl Help` for the help, and
+`BufCtl Preview` for the preview.
 
 The preview (default `p`) opens a focusable floating window next to the
 picker showing the contents of the selected buffer, and updates as the
