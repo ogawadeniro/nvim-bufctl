@@ -142,8 +142,9 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        -- 未カレント行は先頭に余白を付けず、カレント行だけ current アイコンとスペースを付ける
-        local prefix = is_current and (ico.current .. " ") or ""
+        -- 未カレント行は先頭に半角スペース1つ、カレント行は current アイコンのみを付ける
+        -- (current の後ろにスペースを入れないことで両者のアイコン位置が揃う)
+        local prefix = is_current and ico.current or " "
         -- 変更アイコンはファイル種別アイコンの左に置き、後ろに区切りスペースを付与する
         local modified_prefix = is_modified and (ico.modified .. " ") or ""
 
