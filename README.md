@@ -77,10 +77,11 @@ require('bufctl').setup({
     border    = 'rounded',
     style     = 'minimal',
     relative  = 'editor',
-    anchor    = 'SW',
+    position  = 'bottom-left', -- 'top-left', 'top-right', 'bottom-left', or 'bottom-right'.
+    anchor    = false, -- Override the position's anchor (string); false uses the position.
     max_width = 80, -- Max display width in cells; longer rows end with '…'.
-    row       = false, -- Window row; false uses the automatic placement.
-    col       = false, -- Window column; false uses the automatic placement.
+    row       = false, -- Override the window row (number); false uses the position.
+    col       = false, -- Override the window column (number); false uses the position.
   },
   highlights = {
     indicator = { fg = '#89b4fa', bold = true },
@@ -91,7 +92,15 @@ require('bufctl').setup({
 })
 ```
 
-`row` / `col` are relative to `anchor` (default `'SW'`): with `SW`, `row` is the window's bottom edge and `col` its left edge. To place the picker at the top-left instead, set `anchor = 'NW'` with e.g. `row = 1, col = 1`. Passing `row = false` / `col = false` returns to the automatic placement (`row = lines - 2`, `col = 0`).
+`position` places the picker flush against one of the four screen corners without
+any margin: `'top-left'`, `'top-right'`, `'bottom-left'` (default), or `'bottom-right'`.
+An invalid value falls back to `'bottom-left'`. The window width matches the widest
+rendered row (no extra padding).
+
+`anchor`, `row`, and `col` override the values derived from `position`: a string
+`anchor` overrides the anchor, and numeric `row` / `col` override that coordinate
+while the other stays on the automatic placement. `false` (or any non-numeric
+value) keeps the placement derived from `position`.
 
 All fields shown above are the defaults — omit any key to keep the default.
 
