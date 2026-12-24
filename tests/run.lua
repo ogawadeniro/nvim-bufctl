@@ -141,38 +141,99 @@ suite("通知設定", function()
     table.insert(calls, { msg = msg, level = level, opts = opts })
   end
 
+  -- モック呼び出しの記録をリセットする
+  local function reset_calls()
+    calls = {}
+  end
+
+  -- 直近の通知が従来どおりのメッセージ・レベル・タイトルか検証する
+  local function assert_call(index, msg, level, label)
+    if calls[index] then
+      assert_eq(calls[index].msg, msg, label .. ": 通知メッセージが従来どおり")
+      assert_eq(calls[index].level, level, label .. ": 通知レベルが従来どおり")
+      if type(calls[index].opts) == "table" then
+        assert_eq(calls[index].opts.title, "BufCtl", label .. ": 通知タイトルが BufCtl")
+      else
+        assert_true(false, label .. ": 通知オプションがテーブルで渡される")
+      end
+    else
+      assert_true(false, label .. ": vim.notify が呼ばれる")
+    end
+  end
+
   local ok, err = pcall(function()
     local picker = setmetatable({}, { __index = Picker })
 
-    -- デフォルト (未指定) でも通知される
+    -- デフォルト (未指定) でも全レベルの通知が出る
     config.setup({})
     picker:_notify("デフォルト通知", vim.log.levels.INFO)
     assert_eq(#calls, 1, "デフォルトでは vim.notify が呼ばれる")
-    calls = {}
+    assert_call(1, "デフォルト通知", vim.log.levels.INFO, "デフォルト")
 
-    -- 無効時は vim.notify を呼ばない
-    config.setup({ notifications = false })
-    picker:_notify("通知テスト", vim.log.levels.WARN)
-    assert_eq(#calls, 0, "notifications=false では vim.notify が呼ばれない")
-
-    -- 有効時は従来どおりのメッセージ・レベル・タイトルで呼ばれる
+    -- notifications=true なら INFO / WARN / ERROR がすべて通知される
+    reset_calls()
     config.setup({ notifications = true })
-    picker:_notify("通知テスト", vim.log.levels.WARN)
-    assert_eq(#calls, 1, "notifications=true では vim.notify が呼ばれる")
-    if calls[1] then
-      assert_eq(calls[1].msg, "通知テスト", "通知メッセージが従来どおり")
-      assert_eq(calls[1].level, vim.log.levels.WARN, "通知レベルが従来どおり")
-      if type(calls[1].opts) == "table" then
-        assert_eq(calls[1].opts.title, "BufCtl", "通知タイトルが BufCtl")
-      else
-        assert_true(false, "通知オプションがテーブルで渡される")
-      end
-    end
+    picker:_notify("INFO 通知", vim.log.levels.INFO)
+    picker:_notify("WARN 通知", vim.log.levels.WARN)
+    picker:_notify("ERROR 通知", vim.log.levels.ERROR)
+    assert_eq(#calls, 3, "notifications=true では INFO/WARN/ERROR が通知される")
+    assert_call(1, "INFO 通知", vim.log.levels.INFO, "notifications=true の INFO")
+    assert_call(2, "WARN 通知", vim.log.levels.WARN, "notifications=true の WARN")
+    assert_call(3, "ERROR 通知", vim.log.levels.ERROR, "notifications=true の ERROR")
+
+    -- notifications=true のとき level が nil でも INFO 扱いで通知される
+    reset_calls()
+    picker:_notify("レベル省略通知")
+    assert_eq(#calls, 1, "notifications=true では level 省略時も通知される")
+    assert_call(1, "レベル省略通知", vim.log.levels.INFO, "level 省略時")
+
+    -- notifications=false では INFO 以下のみ抑止される
+    reset_calls()
+    config.setup({ notifications = false })
+    picker:_notify("INFO 抑止", vim.log.levels.INFO)
+    picker:_notify("DEBUG 抑止", vim.log.levels.DEBUG)
+    picker:_notify("TRACE 抑止", vim.log.levels.TRACE)
+    picker:_notify("level 省略抑止")
+    assert_eq(#calls, 0, "notifications=false では INFO 以下 (level 省略含む) が通知されない")
+
+    -- notifications=false でも WARN / ERROR は通知される
+    picker:_notify("WARN 通知", vim.log.levels.WARN)
+    assert_eq(#calls, 1, "notifications=false でも WARN は通知される")
+    assert_call(1, "WARN 通知", vim.log.levels.WARN, "notifications=false の WARN")
+    reset_calls()
+    picker:_notify("ERROR 通知", vim.log.levels.ERROR)
+    assert_eq(#calls, 1, "notifications=false でも ERROR は通知される")
+    assert_call(1, "ERROR 通知", vim.log.levels.ERROR, "notifications=false の ERROR")
+
+    -- 実処理経由: Buffer info not found (WARN) は notifications=false でも通知される
+    reset_calls()
+    local empty_picker = setmetatable({ items = {} }, { __index = Picker })
+    empty_picker:_selected_item()
+    assert_eq(#calls, 1, "notifications=false でも実処理の WARN が通知される")
+    assert_call(1, "Buffer info not found", vim.log.levels.WARN, "実処理 WARN")
+
+    -- 実処理経由: 現在バッファ削除不可 (ERROR) は notifications=false でも通知される
+    reset_calls()
+    local line = vim.fn.line(".")
+    local current_picker = setmetatable({
+      items = { [line] = { is_current = true } },
+    }, { __index = Picker })
+    current_picker:_on_delete()
+    assert_eq(#calls, 1, "notifications=false でも実処理の ERROR が通知される")
+    assert_call(1, "Cannot delete the current buffer", vim.log.levels.ERROR, "実処理 ERROR")
+
+    -- notifications=true に戻すと INFO も再び通知される
+    reset_calls()
+    config.setup({ notifications = true })
+    picker:_notify("復帰後 INFO", vim.log.levels.INFO)
+    assert_eq(#calls, 1, "notifications=true に戻すと INFO も通知される")
+    assert_call(1, "復帰後 INFO", vim.log.levels.INFO, "復帰後 INFO")
   end)
 
   -- 後始末: モックと設定を元に戻す
   vim.notify = orig_notify
-  config.setup()
+  config.setup({})
+  assert_eq(config.get().notifications, true, "後始末で notifications がデフォルトに戻る")
   assert_true(ok, "通知設定の検証がエラーなく完了する" .. (ok and "" or (": " .. vim.inspect(err))))
 end)
 

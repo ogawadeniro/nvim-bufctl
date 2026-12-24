@@ -427,11 +427,15 @@ end
 
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
 function Picker:_notify(msg, level)
-    -- 通知が無効なら何も出さない（setup() の変更を即時反映するため毎回参照する）
-    if not config.get().notifications then
+    -- 設定は毎回参照して setup() の変更を即時反映する
+    -- notifications=false では INFO 未満の通知のみ抑止し、WARN 以上は常に通知する
+    local cfg = config.get()
+    local lvl = level or vim.log.levels.INFO
+    if not cfg.notifications and lvl < vim.log.levels.WARN then
         return
     end
-    vim.notify(msg, level, { title = "BufCtl" })
+    -- 従来どおりメッセージ・レベル・BufCtl タイトルで通知する
+    vim.notify(msg, lvl, { title = "BufCtl" })
 end
 
 -- カーソル行に対応する item を返す。見つからなければ警告して nil

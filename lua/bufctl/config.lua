@@ -4,7 +4,7 @@
 local M = {}
 
 local defaults = {
-    -- 通知を有効にするか（false で vim.notify による通知を抑止する）
+    -- 通知を有効にするか（false は INFO 通知のみ抑止し、WARN/ERROR 通知は常に表示する）
     notifications = true,
     -- 各バッファ種別に付与するアイコン文字列（前後スペースを含めない。余白は表示行の構築側で付与する）
     icons = {
