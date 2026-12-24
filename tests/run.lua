@@ -6487,20 +6487,66 @@ suite("doc/bufctl.txt", function()
   local content = table.concat(vim.fn.readfile(doc_path), "\n")
   assert_true(content:find("*bufctl.txt*", 1, true) ~= nil, "*bufctl.txt* タグが含まれる")
   assert_true(content:find("*bufctl*", 1, true) ~= nil, "*bufctl* タグが含まれる")
-  assert_true(content:find("*bufctl-setup*", 1, true) ~= nil, "*bufctl-setup* タグが含まれる")
-  assert_true(content:find("*bufctl-keymaps*", 1, true) ~= nil, "*bufctl-keymaps* タグが含まれる")
+  -- 主要タグがすべて記載されているか確認する
+  local tags = {
+    "*bufctl-contents*",
+    "*bufctl-introduction*",
+    "*bufctl-requirements*",
+    "*bufctl-installation*",
+    "*bufctl-setup*",
+    "*bufctl-keymaps*",
+    "*bufctl-commands*",
+    "*bufctl-config*",
+    "*bufctl-health*",
+  }
+  for _, tag in ipairs(tags) do
+    assert_true(content:find(tag, 1, true) ~= nil, tag .. " タグが含まれる")
+  end
   -- デフォルト設定の一部が記載されているか確認する
   assert_true(content:find("max_width = 80", 1, true) ~= nil, "デフォルトの window.max_width が記載されている")
   assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
   assert_true(content:find("preview = 'p'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
   assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
   -- 英語の見出しと構成が維持されているか確認する
-  assert_true(content:find("1. INTRODUCTION", 1, true) ~= nil,
-    "INTRODUCTION の見出しが記載されている")
-  assert_true(content:find("5. KEYMAPS", 1, true) ~= nil,
-    "KEYMAPS の見出しが記載されている")
-  assert_true(content:find("8. HEALTH CHECK", 1, true) ~= nil,
-    "HEALTH CHECK の見出しが記載されている")
+  local headings = {
+    "1. INTRODUCTION",
+    "2. REQUIREMENTS",
+    "3. INSTALLATION",
+    "4. SETUP",
+    "5. KEYMAPS",
+    "6. COMMANDS AND API",
+    "7. CONFIGURATION NOTES",
+    "8. HEALTH CHECK",
+  }
+  for _, heading in ipairs(headings) do
+    assert_true(content:find(heading, 1, true) ~= nil,
+      heading .. " の見出しが記載されている")
+  end
+  -- アイコン設定例を除いた本文に日本語が残っていないか確認する
+  -- (アイコン例には絵文字・記号が含まれるため切り出す)
+  local body_lines = {}
+  local in_icons = false
+  for _, line in ipairs(vim.fn.readfile(doc_path)) do
+    if in_icons then
+      if line:match("^%s*},%s*$") then
+        in_icons = false
+      end
+    else
+      local _, close_pos = line:find("icons = {", 1, true)
+      if close_pos then
+        -- 1 行で完結する icons 指定はその行だけを除外する
+        if not line:find("}", close_pos + 1, true) then
+          in_icons = true
+        end
+      else
+        body_lines[#body_lines + 1] = line
+      end
+    end
+  end
+  local body = table.concat(body_lines, "\n")
+  -- ひらがな・カタカナ・漢字など UTF-8 の日本語範囲 (U+3000〜U+9FFF) を検出する
+  assert_true(body:find("[\227-\233][\128-\191][\128-\191]") == nil,
+    "本文に日本語が残っていない")
   assert_true(content:find("focusable floating window", 1, true) ~= nil,
     "プレビューがフォーカス可能なフロートであることが記載されている")
   assert_true(content:find("BufCtl Help", 1, true) ~= nil,
