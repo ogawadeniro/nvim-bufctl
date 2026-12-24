@@ -1029,6 +1029,23 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     assert_eq(anchor_override.col, 0, "anchor 上書きでも position 由来の col は維持される")
   end
 
+  -- 不正な anchor はエラーにならず position 由来の anchor にフォールバックする
+  config.setup({ window = { position = "top-left", anchor = "invalid" } })
+  local ok_invalid_anchor, invalid_anchor = pcall(open_once)
+  assert_true(ok_invalid_anchor, "不正な anchor でもエラーにならずピッカーが開く"
+    .. (ok_invalid_anchor and "" or (": " .. vim.inspect(invalid_anchor))))
+  if ok_invalid_anchor and invalid_anchor then
+    assert_eq(invalid_anchor.anchor, "NW", "不正な anchor は position 由来の anchor にフォールバックする")
+  end
+
+  -- anchor=false の場合は position 由来の anchor を使う
+  config.setup({ window = { position = "bottom-right", anchor = false } })
+  local false_anchor = open_once()
+  assert_true(false_anchor ~= nil, "anchor=false でもピッカーが開く")
+  if false_anchor then
+    assert_eq(false_anchor.anchor, "SE", "anchor=false は position 由来の anchor になる")
+  end
+
   -- 一度数値で設定した後に false を渡すと position の自動配置に戻る
   config.setup({ window = { row = false, col = false } })
   local reset = open_once()

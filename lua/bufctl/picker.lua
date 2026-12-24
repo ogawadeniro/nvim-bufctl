@@ -367,6 +367,9 @@ function Picker:_is_active()
         and vim.api.nvim_get_current_win() == self.winid
 end
 
+-- nvim_open_win が受け付ける anchor の値
+local VALID_ANCHORS = { NW = true, NE = true, SW = true, SE = true }
+
 -- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
 -- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
 function Picker:_ensure_window(rows)
@@ -405,8 +408,8 @@ function Picker:_ensure_window(rows)
         -- 'bottom-left' と不正値は画面左下に配置する
         anchor, row, col = 'SW', vim.o.lines - vim.o.cmdheight, 0
     end
-    -- anchor は文字列、row / col は数値のときだけ上書きする
-    if type(cfg.window.anchor) == 'string' then
+    -- anchor は有効な4値の文字列のときだけ上書きする (不正値は position 由来に戻す)
+    if type(cfg.window.anchor) == 'string' and VALID_ANCHORS[cfg.window.anchor] then
         anchor = cfg.window.anchor
     end
     if type(cfg.window.row) == 'number' then
