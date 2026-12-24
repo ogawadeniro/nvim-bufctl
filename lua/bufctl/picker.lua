@@ -388,36 +388,15 @@ local function statusline_height()
     return 1
 end
 
--- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
--- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
-function Picker:_ensure_window(rows)
-    local is_shown = self:_is_valid()
-
-    if self:_is_active() then
-        -- 再度 <leader>b されたら閉じる (トグル)
-        self:close()
-        return false
-    end
-
-    if is_shown then
-        vim.fn.win_gotoid(self.winid)
-        return true
-    end
-
-    local cfg = config.get()
-    local width = self:_window_width(rows)
-    local height = #self.items
-
-    local bufnr = self.bufnr
-    if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
-        bufnr = vim.api.nvim_create_buf(false, true)
-    end
-
-    -- position から anchor / row / col を算出する (不正な値は bottom-left にフォールバック)
-    local position = cfg.window.position
+-- 設定と画面の装飾 (タブライン・ステータスライン) からウィンドウ位置を算出する
+-- position 由来の不正値は bottom-left にフォールバックする
+-- @param cfg table: config.get() の結果
+-- @return table: { anchor, row, col }
+local function window_placement(cfg)
     -- タブライン・ステータスライン分のマージン (非表示なら 0 で画面端に密着)
     local top_margin = tabline_height()
     local bottom_margin = statusline_height()
+    local position = cfg.window.position
     local anchor, row, col
     if position == 'top-left' then
         anchor, row, col = 'NW', top_margin, 0
@@ -439,17 +418,55 @@ function Picker:_ensure_window(rows)
     if type(cfg.window.col) == 'number' then
         col = cfg.window.col
     end
+    return { anchor = anchor, row = row, col = col }
+end
+
+-- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
+-- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
+function Picker:_ensure_window(rows)
+    local is_shown = self:_is_valid()
+    local cfg = config.get()
+
+    if self:_is_active() then
+        -- 再度 <leader>b されたら閉じる (トグル)
+        self:close()
+        return false
+    end
+
+    if is_shown then
+        -- 表示中のウィンドウも最新の画面状態・設定に合わせて位置を更新する
+        local placement = window_placement(cfg)
+        vim.api.nvim_win_set_config(self.winid, {
+            relative = cfg.window.relative,
+            anchor = placement.anchor,
+            row = placement.row,
+            col = placement.col,
+        })
+        vim.fn.win_gotoid(self.winid)
+        return true
+    end
+
+    local width = self:_window_width(rows)
+    local height = #self.items
+
+    local bufnr = self.bufnr
+    if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+        bufnr = vim.api.nvim_create_buf(false, true)
+    end
+
+    -- position と画面状態から anchor / row / col を算出する
+    local placement = window_placement(cfg)
 
     local winid = vim.api.nvim_open_win(bufnr, true, {
         width = width,
         height = height,
-        col = col,
-        row = row,
+        col = placement.col,
+        row = placement.row,
         focusable = true,
         border = cfg.window.border,
         style = cfg.window.style,
         relative = cfg.window.relative,
-        anchor = anchor,
+        anchor = placement.anchor,
     })
 
     self.bufnr = bufnr
