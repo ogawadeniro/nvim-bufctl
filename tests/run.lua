@@ -92,12 +92,12 @@ suite("config.lua", function()
   config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
   local merged = config.get()
   assert_eq(merged.icons.dir, "TEST", "setup() で icons.dir を上書きできる")
-  assert_eq(merged.icons.file, "  ", "上書きしていない項目はデフォルトのまま")
+  assert_eq(merged.icons.file, "", "上書きしていない項目はデフォルトのまま")
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
   assert_eq(merged.window.anchor, "SW", "上書きしていない window 項目はデフォルトのまま")
 
   -- 他のテスト用にデフォルトに戻す
-  config.setup({ icons = { dir = " 󰉋 " }, window = { border = "rounded" } })
+  config.setup({ icons = { dir = "󰉋" }, window = { border = "rounded" } })
 end)
 
 ----------------------------------------------------------------------
@@ -189,6 +189,9 @@ suite("devicons と位置情報", function()
   assert_true(item_before ~= nil, "モックバッファの item が収集される")
   if item_before then
     assert_eq(item_before.icon_hl, nil, "devicons 不在時は icon_hl が nil")
+    assert_eq(item_before.icon, "", "devicons 不在時は file アイコンを前後スペースなしで使う")
+    assert_eq(item_before.icon_start, 2, "フォールバック行の icon_start が prefix のバイト長と一致する")
+    assert_eq(item_before.name_start, 6, "フォールバック行の name_start がアイコンと空白の次を指す")
   end
 
   -- 後から devicons がロードされた状況を模擬する
@@ -236,6 +239,32 @@ suite("devicons と位置情報", function()
     vim.api.nvim_buf_delete(picker.bufnr, { force = true })
   end
 
+  -- 変更ありバッファの行: modified の前にスペースが入るか確認
+  local modified_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(modified_buf, "modified_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = modified_buf })
+  vim.api.nvim_set_option_value("modified", true, { buf = modified_buf })
+
+  local modified_item
+  for _, item in ipairs(bufinfo.collect(vim.fn.win_getid())) do
+    if item.bufnr == modified_buf then
+      modified_item = item
+      break
+    end
+  end
+  assert_true(modified_item ~= nil, "変更ありバッファの item が収集される")
+  if modified_item then
+    assert_true(modified_item.is_modified, "変更ありバッファは is_modified が true")
+    assert_eq(modified_item.text, "  X modified_file.lua ", "変更アイコンの前にスペースが入る")
+    assert_eq(modified_item.text:sub(modified_item.name_end + 1), " ", "name_end の直後がスペース + modified アイコンになる")
+    local modified_col = vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.name_start))
+    assert_eq(modified_col, 4, "変更ありバッファ行の名前の直前までが 4 セル")
+    if mock_item then
+      local mock_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
+      assert_eq(modified_col, mock_col, "変更ありバッファ行と devicons 行の名前開始位置が揃う")
+    end
+  end
+
   -- 端末バッファの行が devicons のファイル行と同じ位置に名前を表示するか確認
   local term_buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(term_buf, "term://bufctl-test//99999:/bin/zsh")
@@ -252,20 +281,160 @@ suite("devicons と位置情報", function()
   if term_item then
     assert_eq(term_item.text, "   zsh", "端末行の text が prefix + アイコン + 空白 + 名前になる")
     assert_eq(term_item.name_start, 6, "端末行の name_start が prefix 2 + アイコン 3 + 空白 1 を指す")
-    -- 名前開始位置を表示幅で比較し、ファイル行と揃っているか確認する
-    local term_col = vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.name_start - 1))
-    assert_eq(term_col, 3, "端末行の名前が 4 セル目から始まる")
+    -- 名前の直前まで (区切りスペースを含む) の表示幅で比較し、他行と揃っているか確認する
+    local term_col = vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.name_start))
+    assert_eq(term_col, 4, "端末行の名前の直前までが 4 セル")
     if mock_item then
-      local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start - 1))
-      assert_eq(term_col, file_col, "端末行とファイル行の名前開始位置が揃う")
+      local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
+      assert_eq(term_col, file_col, "端末行と devicons 行の名前開始位置が揃う")
+    end
+    if item_before then
+      local fallback_col = vim.fn.strdisplaywidth(item_before.text:sub(1, item_before.name_start))
+      assert_eq(term_col, fallback_col, "端末行とフォールバック行の名前開始位置が揃う")
     end
   end
   vim.api.nvim_buf_delete(term_buf, { force = true })
 
+  -- No Name 行も同じ位置に名前が始まるか確認
+  local noname_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_option_value("buflisted", true, { buf = noname_buf })
+  local noname_item
+  for _, item in ipairs(bufinfo.collect(vim.fn.win_getid())) do
+    if item.bufnr == noname_buf then
+      noname_item = item
+      break
+    end
+  end
+  assert_true(noname_item ~= nil, "No Name バッファの item が収集される")
+  if noname_item then
+    assert_eq(noname_item.icon, "󰉋", "No Name 行は dir アイコンを前後スペースなしで使う")
+    assert_eq(noname_item.text, "  󰉋 No Name", "No Name 行の text が prefix + アイコン + 空白 + 名前になる")
+    assert_eq(noname_item.name_start, 7, "No Name 行の name_start が prefix 2 + アイコン 4 + 空白 1 を指す")
+    local noname_col = vim.fn.strdisplaywidth(noname_item.text:sub(1, noname_item.name_start))
+    assert_eq(noname_col, 4, "No Name 行の名前の直前までが 4 セル")
+    if mock_item then
+      local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
+      assert_eq(noname_col, file_col, "No Name 行と devicons 行の名前開始位置が揃う")
+    end
+    if item_before then
+      local fallback_col = vim.fn.strdisplaywidth(item_before.text:sub(1, item_before.name_start))
+      assert_eq(noname_col, fallback_col, "No Name 行とフォールバック行の名前開始位置が揃う")
+    end
+    if modified_item then
+      local modified_col = vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.name_start))
+      assert_eq(noname_col, modified_col, "No Name 行と変更ありバッファ行の名前開始位置が揃う")
+    end
+  end
+  vim.api.nvim_buf_delete(noname_buf, { force = true })
+
   -- 後始末: モックとキャッシュを元に戻す
+  vim.api.nvim_buf_delete(modified_buf, { force = true })
   vim.api.nvim_buf_delete(mock_buf, { force = true })
   package.loaded["nvim-web-devicons"] = orig_devicons
   -- bufinfo 内部の devicons キャッシュをリセットするため再ロード
+  package.loaded["bufctl.bufinfo"] = nil
+  require("bufctl.bufinfo")
+end)
+
+----------------------------------------------------------------------
+-- アイコンの余白付与 (current / modified / カスタムアイコン)
+----------------------------------------------------------------------
+suite("アイコンの余白付与", function()
+  local config = require("bufctl.config")
+  local orig_devicons = package.loaded["nvim-web-devicons"]
+  package.loaded["nvim-web-devicons"] = {
+    get_icon = function()
+      return "X", "DevIconMock"
+    end,
+  }
+  package.loaded["bufctl.bufinfo"] = nil
+  local bufinfo = require("bufctl.bufinfo")
+
+  local win = vim.api.nvim_get_current_win()
+  local orig_buf = vim.api.nvim_get_current_buf()
+
+  local function collect_item(bufnr)
+    for _, item in ipairs(bufinfo.collect(win)) do
+      if item.bufnr == bufnr then
+        return item
+      end
+    end
+    return nil
+  end
+
+  -- カレント行と非カレント行を用意する
+  local current_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(current_buf, "current_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = current_buf })
+  vim.api.nvim_win_set_buf(win, current_buf)
+
+  local other_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(other_buf, "other_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = other_buf })
+
+  local current_item = collect_item(current_buf)
+  local other_item = collect_item(other_buf)
+  assert_true(current_item ~= nil, "カレントバッファの item が収集される")
+  assert_true(other_item ~= nil, "非カレントバッファの item が収集される")
+  if current_item then
+    assert_true(current_item.is_current, "カレントバッファは is_current が true")
+    assert_eq(current_item.text, "▶ X current_file.lua", "カレント行の text が prefix + アイコン + 空白 + 名前になる")
+    assert_eq(current_item.icon_start, 4, "カレント行の icon_start が prefix のバイト長と一致する")
+    assert_eq(current_item.name_start, 6, "カレント行の name_start が prefix 4 + アイコン 1 + 空白 1 を指す")
+    local current_col = vim.fn.strdisplaywidth(current_item.text:sub(1, current_item.name_start))
+    assert_eq(current_col, 4, "カレント行の名前の直前までが 4 セル")
+    if other_item then
+      local other_col = vim.fn.strdisplaywidth(other_item.text:sub(1, other_item.name_start))
+      assert_eq(other_col, 4, "非カレント行の名前の直前までが 4 セル")
+      assert_eq(current_col, other_col, "カレント行と非カレント行の名前開始位置が揃う")
+    end
+  end
+
+  -- カレントかつ変更ありの行: suffix の先頭スペースと current アイコンが両立するか確認
+  vim.api.nvim_set_option_value("modified", true, { buf = current_buf })
+  local current_modified = collect_item(current_buf)
+  assert_true(current_modified ~= nil, "カレントかつ変更ありバッファの item が収集される")
+  if current_modified then
+    assert_true(current_modified.is_current and current_modified.is_modified, "カレントかつ変更ありの状態が反映される")
+    assert_eq(current_modified.text, "▶ X current_file.lua ", "カレント行でも modified の前にスペースが入る")
+    assert_eq(current_modified.text:sub(current_modified.name_end + 1), " ", "カレント行の name_end の直後がスペース + modified アイコンになる")
+  end
+
+  -- カスタムアイコン: 前後スペースを含めない指定がそのまま使われるか確認
+  config.setup({ icons = { dir = "D", term = "T", file = "F", current = "C", modified = "M" } })
+
+  local custom_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_option_value("buflisted", true, { buf = custom_buf })
+  vim.api.nvim_win_set_buf(win, custom_buf)
+  vim.api.nvim_set_option_value("modified", true, { buf = custom_buf })
+
+  local custom_item = collect_item(custom_buf)
+  assert_true(custom_item ~= nil, "カスタムアイコンの No Name バッファが収集される")
+  if custom_item then
+    assert_eq(custom_item.icon, "D", "dir アイコンを前後スペースなしでそのまま使う")
+    assert_eq(custom_item.text, "C D No Name M", "カスタムアイコンに余白が二重に付与されない")
+    assert_eq(custom_item.icon_start, 2, "カスタム行の icon_start が prefix のバイト長と一致する")
+    assert_eq(custom_item.name_start, 4, "カスタム行の name_start がアイコンと空白の次を指す")
+  end
+
+  local custom_term_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(custom_term_buf, "term://bufctl-custom//12345:/bin/sh")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = custom_term_buf })
+  local custom_term_item = collect_item(custom_term_buf)
+  assert_true(custom_term_item ~= nil, "カスタムアイコンの端末バッファが収集される")
+  if custom_term_item then
+    assert_eq(custom_term_item.icon, "T", "term アイコンを前後スペースなしでそのまま使う")
+    assert_eq(custom_term_item.text, "  T sh", "カスタム端末行に余白が二重に付与されない")
+  end
+
+  -- 後始末: 設定・バッファ・キャッシュを元に戻す
+  vim.api.nvim_win_set_buf(win, orig_buf)
+  vim.api.nvim_buf_delete(custom_term_buf, { force = true })
+  vim.api.nvim_buf_delete(custom_buf, { force = true })
+  vim.api.nvim_buf_delete(other_buf, { force = true })
+  vim.api.nvim_buf_delete(current_buf, { force = true })
+  config.setup({ icons = { dir = "󰉋", term = "", file = "", current = "▶", modified = "" } })
+  package.loaded["nvim-web-devicons"] = orig_devicons
   package.loaded["bufctl.bufinfo"] = nil
   require("bufctl.bufinfo")
 end)
