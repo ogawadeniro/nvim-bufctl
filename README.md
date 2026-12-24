@@ -105,3 +105,13 @@ require('bufctl').open()
 ## Dependencies
 
 - `nvim-web-devicons` (optional) — file-type icons in the picker. Gracefully skipped if absent.
+
+## Help
+
+See `:help bufctl` for the full documentation (setup, defaults, keymaps, commands).
+
+To verify your environment (Neovim version, optional dependencies, module loading, and configuration), run:
+
+```vim
+:checkhealth bufctl
+```
