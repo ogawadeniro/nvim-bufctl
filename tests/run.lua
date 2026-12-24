@@ -90,6 +90,9 @@ suite("config.lua", function()
   assert_eq(cfg.window.col, false, "デフォルト window.col は false (自動配置)")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
   assert_eq(cfg.keymaps.open, "<leader>b", "デフォルト keymaps.open は <leader>b")
+  assert_eq(cfg.keymaps.split, "s", "デフォルト keymaps.split は s")
+  assert_eq(cfg.keymaps.vsplit, "v", "デフォルト keymaps.vsplit は v")
+  assert_eq(cfg.keymaps.tab, "t", "デフォルト keymaps.tab は t")
 
   -- setup() によるマージ
   config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
@@ -1018,6 +1021,117 @@ suite("picker.lua (削除後処理)", function()
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker から分割・タブで開くキーマップ
+----------------------------------------------------------------------
+suite("picker.lua (分割・タブで開く)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_tab = vim.api.nvim_get_current_tabpage()
+  local orig_win_count = #vim.api.nvim_list_wins()
+  local orig_tab_count = #vim.api.nvim_list_tabpages()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 開く対象のバッファを用意する
+  local target_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(target_buf, "open_target.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+  -- 追加したタブ・ウィンドウを閉じて元の状態に戻す
+  local function reset_windows()
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+      if tab ~= orig_tab and vim.api.nvim_tabpage_is_valid(tab) then
+        vim.api.nvim_set_current_tabpage(tab)
+        vim.cmd("tabclose!")
+      end
+    end
+    vim.api.nvim_set_current_tabpage(orig_tab)
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if win ~= orig_win and vim.api.nvim_win_is_valid(win) then
+        vim.api.nvim_win_close(win, true)
+      end
+    end
+    vim.fn.win_gotoid(orig_win)
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+  end
+
+  -- キー操作を実行してピッカーを閉じ、対象バッファを現在のウィンドウに開く
+  local function run_action(key)
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    local picker_bufnr = picker.bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), key .. " 用のピッカーが開く")
+
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+        break
+      end
+    end
+    assert_true(target_row ~= nil, key .. " 用の対象バッファが一覧に含まれる")
+    if target_row then
+      vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+    end
+
+    -- バッファローカルのキーマップにコールバックが登録されている
+    local map = vim.fn.maparg(key, "n", false, true)
+    assert_true(type(map) == "table" and type(map.callback) == "function",
+      key .. " のキーマップが登録されている")
+    if type(map) == "table" and type(map.callback) == "function" then
+      map.callback()
+    end
+
+    assert_true(not vim.api.nvim_win_is_valid(picker_winid), key .. " 実行後にピッカーが閉じる")
+    assert_eq(vim.api.nvim_get_current_buf(), target_buf, key .. " 実行後に選択バッファがカレントになる")
+    if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+      vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+    end
+  end
+
+  -- s: 水平分割
+  run_action("s")
+  assert_eq(#vim.api.nvim_list_wins(), orig_win_count + 1, "s でウィンドウが1つ増える")
+  local split_pos = vim.api.nvim_win_get_position(vim.api.nvim_get_current_win())
+  local orig_pos = vim.api.nvim_win_get_position(orig_win)
+  assert_eq(split_pos[2], orig_pos[2], "s は左右位置が揃う水平分割になる")
+  reset_windows()
+
+  -- v: 垂直分割
+  run_action("v")
+  assert_eq(#vim.api.nvim_list_wins(), orig_win_count + 1, "v でウィンドウが1つ増える")
+  local vsplit_pos = vim.api.nvim_win_get_position(vim.api.nvim_get_current_win())
+  local vsplit_orig_pos = vim.api.nvim_win_get_position(orig_win)
+  assert_eq(vsplit_pos[1], vsplit_orig_pos[1], "v は上下位置が揃う垂直分割になる")
+  reset_windows()
+
+  -- t: 新しいタブ
+  run_action("t")
+  assert_eq(#vim.api.nvim_list_tabpages(), orig_tab_count + 1, "t でタブが1つ増える")
+  assert_true(vim.api.nvim_get_current_tabpage() ~= orig_tab, "t で新しいタブがカレントになる")
+  reset_windows()
+
+  -- 後始末: 追加したタブ・ウィンドウ・バッファとグローバルを元に戻す
+  reset_windows()
+  vim.api.nvim_buf_delete(target_buf, { force = true })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
 end)
 
 ----------------------------------------------------------------------

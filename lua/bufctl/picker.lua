@@ -316,6 +316,18 @@ function Picker:_setup_keymaps()
         noremap = true,
         callback = function() self:_on_enter() end,
     })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.split, "", {
+        noremap = true,
+        callback = function() self:_on_split() end,
+    })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.vsplit, "", {
+        noremap = true,
+        callback = function() self:_on_vsplit() end,
+    })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.tab, "", {
+        noremap = true,
+        callback = function() self:_on_tab() end,
+    })
     vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.delete, "", {
         noremap = true,
         callback = function() self:_on_delete() end,
@@ -338,6 +350,37 @@ function Picker:_on_enter()
     vim.fn.win_gotoid(self.pre_winid)
     vim.cmd("b " .. item.bufnr)
     self:_notify("Switched to " .. item.name, vim.log.levels.INFO)
+end
+
+-- 選択行のバッファを別の開き方で開く共通処理
+-- @param open_cmd string: 分割・タブを増やすコマンド
+function Picker:_open_selected(open_cmd)
+    local item = self:_selected_item()
+    if not item then
+        return
+    end
+
+    self:close()
+    vim.fn.win_gotoid(self.pre_winid)
+    -- 変更ありバッファや端末バッファでも安全なよう、ウィンドウを増やしてから対象を割り当てる
+    vim.cmd(open_cmd)
+    vim.api.nvim_win_set_buf(0, item.bufnr)
+    self:_notify("Switched to " .. item.name, vim.log.levels.INFO)
+end
+
+-- s: 選択行のバッファを水平分割で開く
+function Picker:_on_split()
+    self:_open_selected("split")
+end
+
+-- v: 選択行のバッファを垂直分割で開く
+function Picker:_on_vsplit()
+    self:_open_selected("vsplit")
+end
+
+-- t: 選択行のバッファを新しいタブで開く
+function Picker:_on_tab()
+    self:_open_selected("tab split")
 end
 
 -- D: 選択行のバッファを削除 (条件付き)

@@ -28,6 +28,9 @@ local defaults = {
     keymaps = {
         open = '<leader>b',
         select = '<Enter>',
+        split = 's',
+        vsplit = 'v',
+        tab = 't',
         delete = 'D',
         close = { 'q', '<Esc>' },
     },
