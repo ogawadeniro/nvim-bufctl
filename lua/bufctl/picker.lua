@@ -9,6 +9,8 @@ Picker.__index = Picker
 
 -- extmark 用の名前空間 (devicon の色付けに使う)
 local ICON_NS = vim.api.nvim_create_namespace("bufctl_icons")
+-- ヘルプウィンドウ内のバッファスタイル表示に使う名前空間
+local HELP_NS = vim.api.nvim_create_namespace("bufctl_help")
 local augroup = vim.api.nvim_create_augroup('bufctl', {})
 
 -- 省略記号 (U+2026)。表示幅は ambiwidth 設定に依存するため都度計測する
@@ -18,6 +20,15 @@ local ELLIPSIS = "…"
 local PICKER_TITLE = " BufCtl "
 local HELP_TITLE = " BufCtl Help "
 local PREVIEW_TITLE = " BufCtl Preview "
+
+-- キーマップヘルプに並べるバッファ状態ラベルと対応ハイライトグループ
+local HELP_STYLE_INDENT = '  '
+local HELP_BUFFER_STYLES = {
+    { label = 'Current buffer', hl = 'BufCtlNameNormalCurrent' },
+    { label = 'Modified buffer', hl = 'BufCtlNameNormalModified' },
+    { label = 'Terminal buffer', hl = 'BufCtlNameTerm' },
+    { label = 'No name buffer', hl = 'BufCtlNameNoFile' },
+}
 
 -- 描画幅 (セル数) を統一して計測する
 -- タブ・全角文字・ambiwidth を考慮して strdisplaywidth で統一計測する
@@ -1077,23 +1088,12 @@ function Picker:_help_lines()
         local pad = string.rep(' ', key_width - display_width(entry.key) + 2)
         table.insert(lines, entry.key .. pad .. entry.desc)
     end
-    -- バッファ状態ごとの文字スタイル/色の意味も英語で付記する
-    -- (キー一覧の key_width とは独立した列幅で整列させる)
-    local styles = {
-        { label = 'Current buffer', desc = 'underlined' },
-        { label = 'Modified buffer', desc = 'yellow' },
-        { label = 'Terminal buffer', desc = 'green' },
-        { label = 'No name buffer', desc = 'muted/disabled color' },
-    }
-    local style_width = 0
-    for _, style in ipairs(styles) do
-        style_width = math.max(style_width, display_width(style.label))
-    end
+    -- バッファ状態ごとのラベル行を並べ、文字自体は _on_help で extmark により
+    -- 実際のスタイル (下線・色) を適用する (説明単語は書かない)
     table.insert(lines, '')
     table.insert(lines, 'Buffer styles:')
-    for _, style in ipairs(styles) do
-        local pad = string.rep(' ', style_width - display_width(style.label) + 2)
-        table.insert(lines, '  ' .. style.label .. pad .. style.desc)
+    for _, style in ipairs(HELP_BUFFER_STYLES) do
+        table.insert(lines, HELP_STYLE_INDENT .. style.label)
     end
     return lines
 end
@@ -1125,6 +1125,21 @@ function Picker:_on_help()
 
     local bufnr = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+    -- ヘルプ内のバッファ状態ラベルに実際の文字スタイルを付ける
+    -- (modifiable=false にする前に extmark を付与し、グループ未定義を避けるため先に定義する)
+    self:_apply_highlights()
+    for row, line in ipairs(lines) do
+        for _, style in ipairs(HELP_BUFFER_STYLES) do
+            if line == HELP_STYLE_INDENT .. style.label then
+                -- 先頭インデントは含めずラベル文字列のみを覆う
+                local start_col = #HELP_STYLE_INDENT
+                vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, start_col, {
+                    end_col = start_col + #style.label,
+                    hl_group = style.hl,
+                })
+            end
+        end
+    end
     vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
     vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
     -- 外部操作でヘルプウィンドウが閉じられたらバッファも破棄させる
