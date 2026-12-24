@@ -1,36 +1,36 @@
-*bufctl.txt*  Neovim 用バッファピッカープラグイン
+*bufctl.txt*  Buffer picker plugin for Neovim
                                                                *bufctl*
 
 ==============================================================================
-目次                                                   *bufctl-contents*
+CONTENTS                                                *bufctl-contents*
 
-  1. はじめに ....................... |bufctl-introduction|
-  2. 必要条件 ....................... |bufctl-requirements|
-  3. インストール ................... |bufctl-installation|
-  4. セットアップ ................... |bufctl-setup|
-  5. キーマップ ..................... |bufctl-keymaps|
-  6. コマンドと API ................. |bufctl-commands|
-  7. 設定の補足 ..................... |bufctl-config|
-  8. ヘルスチェック ................. |bufctl-health|
-
-==============================================================================
-1. はじめに                                            *bufctl-introduction*
-
-BufCtl は開いているバッファをフローティングウィンドウに一覧表示し、
-選択したバッファへの切り替え、分割、新しいタブで開く、削除、そして
-フォーカス可能なプレビューウィンドウでの内容プレビューができます。
-
-デフォルトでは `<leader>b` でピッカーを開きます (|bufctl-keymaps| 参照)。
+  1. Introduction .................... |bufctl-introduction|
+  2. Requirements .................... |bufctl-requirements|
+  3. Installation .................... |bufctl-installation|
+  4. Setup ........................... |bufctl-setup|
+  5. Keymaps ......................... |bufctl-keymaps|
+  6. Commands and API ................ |bufctl-commands|
+  7. Configuration notes ............. |bufctl-config|
+  8. Health check .................... |bufctl-health|
 
 ==============================================================================
-2. 必要条件                                            *bufctl-requirements*
+1. INTRODUCTION                                         *bufctl-introduction*
 
-  - Neovim 0.9.5 以降。
-  - |nvim-web-devicons| (任意): ピッカー内のファイル種別アイコン。
-    無くても動作し、単純なアイコンにフォールバックします。
+BufCtl lists open buffers in a floating window and lets you switch,
+split, open in a new tab, delete the selected buffer, and preview the
+selected buffer with a focusable preview window.
+
+By default the picker is opened with `<leader>b` (see |bufctl-keymaps|).
 
 ==============================================================================
-3. インストール                                        *bufctl-installation*
+2. REQUIREMENTS                                         *bufctl-requirements*
+
+  - Neovim 0.9.5 or later.
+  - |nvim-web-devicons| (optional): file-type icons in the picker. The
+    plugin works without it and falls back to plain icons.
+
+==============================================================================
+3. INSTALLATION                                         *bufctl-installation*
 
 lazy.nvim: >
     {
@@ -50,16 +50,16 @@ packer.nvim: >
 vim-plug: >
     Plug 'ogawadeniro/nvim-bufctl'
 
-vim.pack.add (Neovim 組み込み): >
+vim.pack.add (Neovim built-in): >
     vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
 
 ==============================================================================
-4. セットアップ                                            *bufctl-setup*
+4. SETUP                                                    *bufctl-setup*
 
-明示的に setup を呼び出す必要があります: >
+An explicit setup call is required: >
 
     require('bufctl').setup({
-      notifications = true, -- false にすると vim.notify による通知を抑止する。
+      notifications = true, -- Set to false to suppress vim.notify notifications.
       icons = {
         dir      = "󰉋",
         term     = "",
@@ -70,24 +70,24 @@ vim.pack.add (Neovim 組み込み): >
       keymaps = {
         open   = '<leader>b',
         select = '<Enter>',
-        split  = 's', -- 選択したバッファを水平分割で開く。
-        vsplit = 'v', -- 選択したバッファを垂直分割で開く。
-        tab    = 't', -- 選択したバッファを新しいタブで開く。
+        split  = 's', -- Open the selected buffer in a horizontal split.
+        vsplit = 'v', -- Open the selected buffer in a vertical split.
+        tab    = 't', -- Open the selected buffer in a new tab.
         delete = 'D',
-        preview = 'p', -- 選択したバッファのプレビューを切り替える。
-        preview_focus = 'P', -- ピッカーとプレビューのフォーカスを切り替える。
-        help   = 'g?', -- キーマップヘルプをフローティングウィンドウに表示する。
-        close  = { 'q', '<Esc>' }, -- テーブルで指定する。
+        preview = 'p', -- Toggle a preview of the selected buffer.
+        preview_focus = 'P', -- Toggle focus between the picker and the preview.
+        help   = 'g?', -- Show the keymap help in a floating window.
+        close  = { 'q', '<Esc>' }, -- Must be a table.
       },
       window = {
         border    = 'rounded',
         style     = 'minimal',
         relative  = 'editor',
-        position  = 'bottom-left', -- 'top-left'、'top-right'、'bottom-left'、'bottom-right' のいずれか。
-        anchor    = false, -- position のアンカー ('NW'/'NE'/'SW'/'SE') を上書きする。それ以外は position に従う。
-        max_width = 80, -- 表示幅の最大値 (セル数)。超える行は末尾を '…' にする。
-        row       = false, -- ウィンドウの行を数値で上書きする。false は position に従う。
-        col       = false, -- ウィンドウの列を数値で上書きする。false は position に従う。
+        position  = 'bottom-left', -- 'top-left', 'top-right', 'bottom-left', or 'bottom-right'.
+        anchor    = false, -- Override the position's anchor ('NW'/'NE'/'SW'/'SE'); other values use the position.
+        max_width = 80, -- Max display width in cells; longer rows end with '…'.
+        row       = false, -- Override the window row (number); false uses the position.
+        col       = false, -- Override the window column (number); false uses the position.
       },
       highlights = {
         indicator = { fg = '#89b4fa', bold = true },
@@ -97,102 +97,107 @@ vim.pack.add (Neovim 組み込み): >
       },
     })
 
-上記の項目はすべてデフォルト値です。任意のキーを省略するとデフォルトのまま
-になります。
+All fields shown above are the defaults; omit any key to keep the default.
 
-`notifications` はピッカーからの `vim.notify` メッセージを制御します。
-`notifications = false` にすると抑止できます。デフォルトは `true` です。
+`notifications` controls `vim.notify` messages from the picker; setting
+`notifications = false` suppresses them. The default is `true`.
 
-`setup()` を再度呼び出すと、デフォルト値にその呼び出しのオプションをマージした
-設定で作り直されるため、前回の `setup()` での上書きは引き継がれません。
-`setup({})` を呼び出すとすべてデフォルトに戻ります。
+Calling `setup()` again rebuilds the configuration from the defaults merged
+with the options of that call, so overrides from a previous `setup()` are
+not carried over. Calling `setup({})` resets everything to the defaults.
 
-`position` はピッカーを画面の四隅のいずれかに配置します: 'top-left'、
-'top-right'、'bottom-left' (デフォルト)、または 'bottom-right'。不正な値は
-'bottom-left' にフォールバックします。上の隅 ('top-left'、'top-right') は
-表示中のタブライン分のマージンを取り、下の隅 ('bottom-left'、'bottom-right')
-は表示中のステータスラインとコマンドライン分のマージンを取ります。タブラインや
-ステータスラインが非表示のときはそのマージンもなくなり、ピッカーはその画面端に
-密着します。ウィンドウ幅は描画される最も長い行に一致します (余白なし)。
+`position` places the picker against one of the four screen corners:
+'top-left', 'top-right', 'bottom-left' (default), or 'bottom-right'. An invalid
+value falls back to 'bottom-left'. The top corners ('top-left', 'top-right') keep
+a margin for the visible tabline, and the bottom corners ('bottom-left',
+'bottom-right') keep a margin for the visible statusline and command line. When
+the tabline or statusline is hidden, there is no margin for it and the picker
+sits flush against that screen edge. The window width matches the widest
+rendered row (no extra padding).
 
-`position` の隅の座標は `relative = 'editor'` を前提にしています。`relative` を
-変更する場合は、新しい配置基準に合わせて `anchor`、`row`、`col` を調整して
-ください。
+The corner coordinates of `position` assume `relative = 'editor'`. If you
+change `relative`, adjust `anchor`, `row`, and `col` to match the new
+positioning context.
 
-`anchor`、`row`、`col` は `position` から算出される値を上書きします:
-`anchor` は 'NW'、'NE'、'SW'、'SE' のいずれかのときだけ使われます (それ以外の
-値や `false` は `position` のアンカーを維持します)。数値の `row` / `col` は
-その座標だけを上書きし、もう一方は自動配置のままになります。`false` (または
-数値以外の値) は `position` から算出される配置を維持します。`anchor` を上書き
-する場合は、目的の位置に合わせて必要に応じて `row` / `col` も明示してください。
-
-==============================================================================
-5. キーマップ                                              *bufctl-keymaps*
-
-ピッカーのフローティングウィンドウ内のキーマップです (すべて |bufctl-setup|
-で設定可能):
-
-  キー           動作 ~
-  `<leader>b`    ピッカーを開く (keymaps.open で設定可能)
-  `<Enter>`      選択中のバッファへ切り替える
-  `s`            選択中のバッファを水平分割で開く
-  `v`            選択中のバッファを垂直分割で開く
-  `t`            選択中のバッファを新しいタブで開く
-  `D`            選択中のバッファを削除する (変更があれば確認する)
-  `p`            選択中のバッファのプレビューを切り替える
-  `P`            ピッカーとプレビューのフォーカスを切り替える
-  `g?`           キーマップヘルプをフローティングウィンドウに表示する
-  `q` / `<Esc>`  ピッカーを閉じる
-
-キーマップヘルプ (デフォルト `g?`) は、現在設定されているキーマップを
-ピッカーの隣のフローティングウィンドウに表示します。残り幅が広い側 (同数の
-場合は右側) にピッカーの外枠と隙間なく接するように配置し、お互いのボーダーが
-重ならないようにします。選んだ側に収まらないが反対側に収まる場合は、反対側に
-配置します。縦方向はピッカーの anchor に合わせて上端または下端を揃え、
-タブライン・ステータスライン・コマンドラインを除いた利用可能領域内に
-クランプします。ヘルプの高さは常に内容に従います。利用可能領域より高い場合は、
-上端を利用可能領域の上端に合わせ、下端がはみ出すことがあります。ヘルプの幅が
-画面幅を超える場合は、左端を 0 にクランプし、右側が画面外にはみ出すことが
-あります。`q`、`<Esc>`、または `g?` をもう一度押すとヘルプを閉じてピッカーへ
-戻ります。
-
-ボーダーを描画するとき、各フローティングウィンドウの上ボーダーに左寄せの
-タイトルを表示します。タイトルの文字列には前後にスペースが1つずつ含まれます。
-ピッカーは `" BufCtl "`、ヘルプは `" BufCtl Help "`、プレビューは
-`" BufCtl Preview "` です。
-
-プレビュー (デフォルト `p`) は、選択中のバッファの内容を表示するフォーカス
-可能なフローティングウィンドウをピッカーの隣に開き、選択行の移動に合わせて
-内容を更新します。プレビューには対象バッファの全行が読み込まれるため、
-プレビューにフォーカスして通常のカーソル移動 (`j` / `k` / `G` / `<C-d>` など)
-で内容をスクロールできます。プレビューは残り幅が広い側 (同数の場合は右側) に
-配置され、タブライン・ステータスライン・コマンドラインを除いた利用可能領域の
-高さいっぱいと残り幅いっぱいに広がります。プレビューが収まる場合、ピッカーと
-プレビューは隙間なく接し、お互いのボーダーは重なりません。画面が狭すぎる、
-または低すぎてプレビューのボーダーと最低1セルの内容が収まらない場合、プレビュー
-は表示されません。対象バッファの行数が利用可能な高さより少ない場合でも、
-プレビューウィンドウは利用可能領域いっぱいの高さを維持します。ピッカーまたは
-プレビューで `p` をもう一度押すとプレビューを閉じます。プレビューにフォーカスが
-あるときは、閉じるキー (デフォルト `q` / `<Esc>`、`keymaps.close` で設定可能)
-でもプレビューだけを閉じてピッカーへフォーカスを戻せます。`P` (デフォルト
-`keymaps.preview_focus`) でピッカーとプレビューの間をフォーカス移動できます。
-プレビューはピッカーと一緒に閉じます。
+`anchor`, `row`, and `col` override the values derived from `position`:
+`anchor` is used only when it is one of 'NW', 'NE', 'SW', or 'SE' (any other
+value, including `false`, keeps the anchor from `position`). Numeric `row` /
+`col` override that coordinate while the other stays on the automatic
+placement; `false` (or any non-numeric value) keeps the placement derived
+from `position`. When overriding `anchor`, specify `row` / `col` explicitly
+as needed for the desired position.
 
 ==============================================================================
-6. コマンドと API                                      *bufctl-commands*
+5. KEYMAPS                                                *bufctl-keymaps*
 
-ピッカーは次のコマンドで開けます: >
+Keymaps in the picker float window (all configurable via
+|bufctl-setup|):
+
+  Key            Action ~
+  `<leader>b`    Open the picker (configurable via keymaps.open)
+  `<Enter>`      Switch to the selected buffer
+  `s`            Open the selected buffer in a horizontal split
+  `v`            Open the selected buffer in a vertical split
+  `t`            Open the selected buffer in a new tab
+  `D`            Delete the selected buffer (confirms if modified)
+  `p`            Toggle a preview of the selected buffer
+  `P`            Toggle focus between the picker and the preview
+  `g?`           Show the keymap help in a floating window
+  `q` / `<Esc>`  Close the picker
+
+The keymap help (default `g?`) shows the currently configured keymaps in a
+floating window next to the picker. It is placed on the side with the wider
+remaining space (right on a tie), touching the picker's outer border with no
+gap so their borders do not overlap. If the help does not fit on the chosen
+side but fits on the other side, it is placed on the other side. Vertically
+it is aligned with the picker's top or bottom according to the picker's
+anchor and clamped inside the available area (excluding the tabline,
+statusline, and command line). The help height always follows its content:
+if it is taller than the available area, its top is aligned with the top of
+the available area and the bottom may extend past it. If the help width
+exceeds the screen width, its left edge is clamped to 0 and the right side
+may extend off-screen. Press `q`, `<Esc>`, or `g?` again to close the help
+and return to the picker.
+
+When a border is drawn, each floating window shows a left-aligned title on
+its top border. The titles include one space before and after the text:
+`" BufCtl "` for the picker, `" BufCtl Help "` for the help, and
+`" BufCtl Preview "` for the preview.
+
+The preview (default `p`) opens a focusable floating window next to the
+picker showing the contents of the selected buffer, and updates as the
+selection moves. The preview loads all lines of the target buffer, so when
+the preview has focus you can scroll through the content with normal cursor
+motions (for example `j`, `k`, `G`, and `<C-d>`). The preview is placed on
+the side with the wider remaining space (right on a tie) and fills that
+space as well as the full available height, excluding the tabline,
+statusline, and command line. When the preview fits, the picker and the
+preview touch with no margin between them and their borders do not overlap.
+When the screen is too narrow or too short to fit the preview borders and at
+least one cell of content, the preview is not shown. Even when the buffer
+has fewer lines than the available height, the preview window keeps the full
+size. Press `p` again in either the picker or the preview to close it;
+closing the preview while it has focus returns focus to the picker. While
+the preview has focus, the close keys (`q` / `<Esc>` by default, configurable
+via `keymaps.close`) close only the preview and return focus to the picker.
+Press `P` (default keymaps.preview_focus) to move focus between the picker
+and the preview. The preview closes together with the picker.
+
+==============================================================================
+6. COMMANDS AND API                                    *bufctl-commands*
+
+Open the picker with the command: >
 
     :BufCtl
 
-Lua からは次のように開けます: >
+Or from Lua: >
 
     require('bufctl').open()
 
 ==============================================================================
-7. 設定の補足                                            *bufctl-config*
+7. CONFIGURATION NOTES                                   *bufctl-config*
 
-カスタム設定の例: >
+Custom setup example: >
 
     require('bufctl').setup({
       keymaps = { open = '<leader>p' },
@@ -200,24 +205,26 @@ Lua からは次のように開けます: >
       icons = { current = '>' },
     })
 
-同名バッファ:
-複数の開いているバッファが同じファイル名を持つ場合、ピッカーは親ディレクトリを
-付けて表示し (例: `a/init.lua`, `b/init.lua`)、区別できるようにします。
+Same-name buffers:
+When multiple open buffers share the same file name, the picker shows them
+with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them
+apart.
 
-アイコンの余白:
-アイコン文字列の先頭や末尾にスペースを入れないでください。余白は描画時に
-プラグインが付与します。`dir`、`term`、`file`、`current` には後ろにスペースが
-付き、`modified` には前にスペースが付きます。そのため、前者に末尾のスペースを
-含めたり `modified` に先頭のスペースを含めたりすると余白が二重になります。
+Icon spacing:
+Icon strings should not contain leading or trailing spaces; the plugin adds
+the spacing when rendering rows. `dir`, `term`, `file`, and `current` are
+followed by a space, while `modified` is preceded by a space, so trailing
+spaces on the former or a leading space on `modified` in custom icons would
+double the spacing.
 
 ==============================================================================
-8. ヘルスチェック                                        *bufctl-health*
+8. HEALTH CHECK                                           *bufctl-health*
 
-実行: >
+Run: >
 
     :checkhealth bufctl
 
-Neovim のバージョン、任意の |nvim-web-devicons| の有無、モジュールの読み込み、
-設定を確認します。
+This checks the Neovim version, optional |nvim-web-devicons| availability,
+module loading, and configuration.
 
  vim:tw=78:ts=8:noet:ft=help:norl:
