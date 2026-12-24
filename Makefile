@@ -4,4 +4,4 @@ ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # テストスイートを実行する
 .PHONY: test
 test:
-	cd $(ROOT) && bash scripts/test.sh
+	cd "$(ROOT)" && bash scripts/test.sh
