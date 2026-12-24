@@ -38,6 +38,7 @@ lazy.nvim: >
       keys = { '<leader>b' },
       config = true,
     }
+<
 
 packer.nvim: >
     use {
@@ -46,18 +47,20 @@ packer.nvim: >
         require('bufctl').setup()
       end,
     }
+<
 
 vim-plug: >
     Plug 'ogawadeniro/nvim-bufctl'
+<
 
 vim.pack.add (Neovim built-in): >
     vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
+<
 
 ==============================================================================
 4. SETUP                                                    *bufctl-setup*
 
 An explicit setup call is required: >
-
     require('bufctl').setup({
       notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
       icons = {
@@ -94,6 +97,7 @@ An explicit setup call is required: >
         nofile   = { fg = '#6c7086' }, -- Muted color for No Name buffers.
       },
     })
+<
 
 All fields shown above are the defaults; omit any key to keep the default.
 
@@ -189,23 +193,23 @@ and the preview. The preview closes together with the picker.
 6. COMMANDS AND API                                    *bufctl-commands*
 
 Open the picker with the command: >
-
     :BufCtl
+<
 
 Or from Lua: >
-
     require('bufctl').open()
+<
 
 ==============================================================================
 7. CONFIGURATION NOTES                                   *bufctl-config*
 
 Custom setup example: >
-
     require('bufctl').setup({
       keymaps = { open = '<leader>p' },
       window = { max_width = 60, position = 'top-left' },
       icons = { no_name = 'D' },
     })
+<
 
 Same-name buffers:
 When multiple open buffers share the same file name, the picker shows them
@@ -247,8 +251,8 @@ styles.
 8. HEALTH CHECK                                           *bufctl-health*
 
 Run: >
-
     :checkhealth bufctl
+<
 
 This checks the Neovim version, optional |nvim-web-devicons| availability,
 module loading, and configuration.

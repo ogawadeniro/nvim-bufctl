@@ -7502,6 +7502,40 @@ suite("doc/bufctl.txt", function()
   assert_true(preview_section:find("close only the preview and return focus to the picker", 1, true) ~= nil,
     "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
+
+  -- Vim ヘルプのコードブロックが行末 > で開き、行頭 < で閉じられているか確認する
+  local doc_lines = vim.fn.readfile(doc_path)
+  local open_count = 0
+  local close_count = 0
+  local in_block = false
+  local blocks_well_formed = true
+  for i, line in ipairs(doc_lines) do
+    if in_block then
+      if line == "<" then
+        -- ブロックの終了
+        in_block = false
+        close_count = close_count + 1
+      elseif line:match(">$") then
+        -- ブロック内に次の開始行が現れるのは閉じ忘れ
+        blocks_well_formed = false
+      end
+    elseif line:match(">$") then
+      open_count = open_count + 1
+      in_block = true
+      -- 開始行の直後は空行でも閉じ行でもなくコード本体であること
+      local next_line = doc_lines[i + 1]
+      if next_line == nil or next_line == "<" or next_line:match("^%s*$") then
+        blocks_well_formed = false
+      end
+    elseif line == "<" then
+      -- ブロック外の閉じ行は不整合
+      blocks_well_formed = false
+    end
+  end
+  assert_eq(open_count, close_count, "コードブロックの開始 (> 行) と終了 (< 行) の数が一致する")
+  assert_true(open_count > 0, "コードブロックが少なくとも1つある")
+  assert_true(not in_block, "すべてのコードブロックが行頭 < で閉じられている")
+  assert_true(blocks_well_formed, "各コードブロックが > の直後にコード本体を持ち正しく開閉されている")
 end)
 
 ----------------------------------------------------------------------
