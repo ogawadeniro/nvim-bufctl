@@ -19,6 +19,26 @@ end
 
 local M = {}
 
+-- パスの祖先ディレクトリ名を近い順に列挙する
+-- "." やルートに達したら終了する (相対名で "親/" にならないようにする)
+local function ancestor_names(path)
+    local names = {}
+    local dir = vim.fs.dirname(path)
+    while dir ~= "" and dir ~= "." and dir ~= "/" do
+        local base = vim.fs.basename(dir)
+        if base == "" or base == "." or base == ".." then
+            break
+        end
+        table.insert(names, base)
+        local parent = vim.fs.dirname(dir)
+        if parent == dir then
+            break
+        end
+        dir = parent
+    end
+    return names
+end
+
 -- リスト対象の全バッファを取得し、表示用データに整形する
 -- @param pre_winid number: ピッカーを開く直前のウィンドウID (カレント判定に使う)
 -- @return items table[], longest number: 表示アイテム一覧と最長行幅
@@ -35,9 +55,62 @@ function M.collect(pre_winid)
     for _, info in ipairs(buf_infos) do
         if info.name ~= "" then
             local base = vim.fs.basename(info.name)
-            if base ~= "No Name" then
+            if base ~= "" and base ~= "No Name" then
                 name_counts[base] = (name_counts[base] or 0) + 1
             end
+        end
+    end
+
+    -- 同名バッファは、衝突しなくなる最小の祖先ディレクトリ深さで区別する
+    local display_names = {}
+    local groups = {}
+    for _, info in ipairs(buf_infos) do
+        if info.name ~= "" then
+            local base = vim.fs.basename(info.name)
+            if base ~= "" and base ~= "No Name" and (name_counts[base] or 0) > 1 then
+                groups[base] = groups[base] or {}
+                table.insert(groups[base], info)
+            end
+        end
+    end
+    for base, group in pairs(groups) do
+        local segments = {}
+        local max_depth = 0
+        for i, info in ipairs(group) do
+            segments[i] = ancestor_names(info.name)
+            max_depth = math.max(max_depth, #segments[i])
+        end
+        local function candidate(i, depth)
+            local segs = segments[i]
+            local parts = {}
+            for j = math.min(depth, #segs), 1, -1 do
+                table.insert(parts, segs[j])
+            end
+            if #parts == 0 then
+                return base
+            end
+            return table.concat(parts, "/") .. "/" .. base
+        end
+        -- 全員が一意になる最初の深さを選び、最後まで一意にならなければ最大深さを使う
+        local chosen_depth = max_depth
+        for depth = 1, max_depth do
+            local seen = {}
+            local unique = true
+            for i = 1, #group do
+                local cand = candidate(i, depth)
+                if seen[cand] then
+                    unique = false
+                    break
+                end
+                seen[cand] = true
+            end
+            if unique then
+                chosen_depth = depth
+                break
+            end
+        end
+        for i, info in ipairs(group) do
+            display_names[info.bufnr] = candidate(i, chosen_depth)
         end
     end
 
@@ -47,14 +120,8 @@ function M.collect(pre_winid)
             raw_name = "No Name"
         end
 
-        -- 同名ファイルが複数ある場合のみ、親ディレクトリ名を付けて区別する
-        local display_name = raw_name
-        if raw_name ~= "No Name" and (name_counts[raw_name] or 0) > 1 then
-            local parent = vim.fs.basename(vim.fs.dirname(info.name))
-            if parent ~= "" then
-                display_name = parent .. "/" .. raw_name
-            end
-        end
+        -- 同名ファイルが複数ある場合のみ、祖先ディレクトリを添えて区別する
+        local display_name = display_names[info.bufnr] or raw_name
 
         local is_term = info.name:match('^term://') ~= nil
         local is_modified = info.changed == 1
