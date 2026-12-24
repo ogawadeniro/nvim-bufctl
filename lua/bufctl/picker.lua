@@ -798,7 +798,8 @@ local function resolve_hl_spec(part)
         return part
     end
     local ok, linked = pcall(vim.api.nvim_get_hl, 0, { name = part.link, link = false })
-    if not ok or type(linked) ~= 'table' then
+    -- 未定義の link 先では空テーブルが返るため、空なら未解決扱いにして link を残す
+    if not ok or type(linked) ~= 'table' or next(linked) == nil then
         return part
     end
     -- link 先の属性をベースにし、nvim_set_hl が受け付けないキーを除く
