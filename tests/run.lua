@@ -4386,6 +4386,773 @@ end)
 ----------------------------------------------------------------------
 -- vimdoc ヘルプ (doc/bufctl.txt)
 ----------------------------------------------------------------------
+----------------------------------------------------------------------
+-- 各フロートウィンドウのタイトル
+----------------------------------------------------------------------
+suite("picker.lua (ウィンドウタイトル)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_pre_winid = nil
+  vim.g.bufctl_help_winid = nil
+  vim.g.bufctl_help_bufnr = nil
+  vim.g.bufctl_preview_winid = nil
+  vim.g.bufctl_preview_bufnr = nil
+  vim.g.bufctl_orig_guicursor = nil
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  -- nvim_win_get_config の title はチャンク配列なので文字列に結合する
+  local function title_text(winid)
+    local title = vim.api.nvim_win_get_config(winid).title
+    if type(title) == "string" then
+      return title
+    end
+    if type(title) ~= "table" then
+      return ""
+    end
+    local parts = {}
+    for _, chunk in ipairs(title) do
+      if type(chunk) == "string" then
+        parts[#parts + 1] = chunk
+      elseif type(chunk) == "table" and type(chunk[1]) == "string" then
+        parts[#parts + 1] = chunk[1]
+      end
+    end
+    return table.concat(parts)
+  end
+
+  local function assert_title(winid, expected, label)
+    assert_eq(title_text(winid), expected, label .. " のタイトルが " .. expected)
+    assert_eq(vim.api.nvim_win_get_config(winid).title_pos, "left",
+      label .. " の title_pos が left")
+  end
+
+  local function run_buf_map(bufnr, lhs)
+    if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+      return false
+    end
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+      if map.lhs == lhs and type(map.callback) == "function" then
+        map.callback()
+        return true
+      end
+    end
+    return false
+  end
+
+  local function run_tests()
+    config.setup({ window = { border = "rounded" } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "title_target.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "title_1", "title_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    local picker_bufnr = picker.bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "タイトルテスト用ピッカーが開く")
+    assert_title(picker_winid, " BufCtl ", "ピッカー")
+
+    -- ヘルプを開くとタイトルが設定される
+    assert_true(run_buf_map(picker_bufnr, "g?"), "タイトルテスト用に g? でヘルプが開く")
+    local help_winid = picker.help_winid
+    local help_bufnr = picker.help_bufnr
+    assert_true(help_winid ~= nil and vim.api.nvim_win_is_valid(help_winid),
+      "タイトルテスト用ヘルプウィンドウが開く")
+    assert_title(help_winid, " BufCtl Help ", "ヘルプ")
+    assert_true(run_buf_map(help_bufnr, "q"), "ヘルプを q で閉じられる")
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid, "ヘルプを閉じるとピッカーへ戻る")
+
+    -- プレビューを開くとタイトルが設定される
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+      end
+    end
+    assert_true(target_row ~= nil, "タイトルテストの対象バッファが一覧に含まれる")
+    if target_row then
+      vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+    end
+    picker:_on_preview()
+    local preview_winid = picker.preview_winid
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "タイトルテスト用プレビューが開く")
+    assert_title(preview_winid, " BufCtl Preview ", "プレビュー")
+
+    -- プレビューの再描画 (nvim_win_set_config) 後もタイトルが維持される
+    picker:_update_preview()
+    assert_title(preview_winid, " BufCtl Preview ", "再描画後のプレビュー")
+
+    -- ピッカーを再表示 (nvim_win_set_config) してもタイトルが維持される
+    vim.fn.win_gotoid(orig_win)
+    local reopened = Picker.new()
+    reopened:open()
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "再表示で既存ピッカーにフォーカスが戻る")
+    assert_title(picker_winid, " BufCtl ", "再表示後のピッカー")
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "再表示後もプレビューが開いている")
+    assert_title(preview_winid, " BufCtl Preview ", "再表示後のプレビュー")
+    reopened:close()
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: 追加されたウィンドウ・バッファを閉じて設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
+-- ヘルプウィンドウの配置計算
+----------------------------------------------------------------------
+suite("picker.lua (ヘルプ配置計算)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local created_wins = {}
+  local created_bufs = {}
+
+  local function make_picker_window(row, col, width, height, border, anchor)
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    table.insert(created_bufs, bufnr)
+    local winid = vim.api.nvim_open_win(bufnr, false, {
+      relative = "editor",
+      anchor = anchor or "NW",
+      row = row,
+      col = col,
+      width = width,
+      height = height,
+      style = "minimal",
+      border = border or "none",
+      focusable = false,
+    })
+    table.insert(created_wins, winid)
+    return winid, bufnr
+  end
+
+  local function open_help_window(geo, border)
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    table.insert(created_bufs, bufnr)
+    local winid = vim.api.nvim_open_win(bufnr, false, {
+      relative = "editor",
+      anchor = "NW",
+      row = geo.row,
+      col = geo.col,
+      width = geo.width,
+      height = geo.height,
+      style = "minimal",
+      border = border,
+      focusable = false,
+    })
+    table.insert(created_wins, winid)
+    return winid, bufnr
+  end
+
+  local function close_pair(winid, bufnr)
+    if winid and vim.api.nvim_win_is_valid(winid) then
+      vim.api.nvim_win_close(winid, true)
+    end
+    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end
+  end
+
+  local function border_thickness(border)
+    local t = { top = 0, right = 0, bottom = 0, left = 0 }
+    if type(border) ~= "table" then
+      if border == nil or border == "none" or border == "" then
+        return t
+      elseif border == "shadow" then
+        t.right, t.bottom = 1, 1
+        return t
+      end
+      return { top = 1, right = 1, bottom = 1, left = 1 }
+    end
+    local function visible(side)
+      if type(side) == "table" then
+        side = side[1]
+      end
+      return type(side) == "string" and side ~= ""
+    end
+    t.top = visible(border[2]) and 1 or 0
+    t.right = visible(border[4]) and 1 or 0
+    t.bottom = visible(border[6]) and 1 or 0
+    t.left = visible(border[8]) and 1 or 0
+    return t
+  end
+
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local t = border_thickness(wcfg.border)
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + t.left + t.right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + t.top + t.bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
+  end
+
+  -- 下寄り anchor のピッカーは位置を設定値と anchor から求める
+  local function picker_outer_box(winid)
+    local pcfg = vim.api.nvim_win_get_config(winid)
+    local t = border_thickness(pcfg.border)
+    local outer_width = pcfg.width + t.left + t.right
+    local outer_height = pcfg.height + t.top + t.bottom
+    local left = pcfg.col
+    if pcfg.anchor == "NE" or pcfg.anchor == "SE" then
+      left = left - outer_width
+    end
+    left = math.max(0, math.min(vim.o.columns - outer_width, left))
+    local top, bottom
+    if pcfg.anchor == "SW" or pcfg.anchor == "SE" then
+      bottom = pcfg.row
+      top = bottom - outer_height
+    else
+      top = pcfg.row
+      bottom = top + outer_height
+    end
+    return {
+      left = left,
+      right = left + outer_width,
+      top = top,
+      bottom = bottom,
+    }
+  end
+
+  local function run_tests()
+    config.setup({ window = { border = "rounded" } })
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    -- ピッカーが左側なら右隣に隙間なく配置され、上端が揃う (NW)
+    local right_win, right_buf = make_picker_window(3, 2, 12, 4, "rounded", "NW")
+    local right_pbox = window_outer_box(right_win)
+    local right_geo = Picker._help_geometry(right_win, 15, 5)
+    assert_true(right_geo ~= nil, "収まる画面ではヘルプ配置が計算できる")
+    if right_geo then
+      local hwin, hbuf = open_help_window(right_geo, "rounded")
+      local hbox = window_outer_box(hwin)
+      assert_eq(hbox.left, right_pbox.right,
+        "ピッカーが左側ならヘルプ外枠が隙間なく右隣に隣接する")
+      assert_true(hbox.left >= right_pbox.right, "右隣配置でピッカー外枠と重ならない")
+      assert_eq(hbox.top, right_pbox.top, "NW ピッカーではヘルプ外枠の上端が揃う")
+      assert_eq(hbox.height, right_geo.height, "ヘルプの内寸高さが geometry と一致する")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(right_win, right_buf)
+
+    -- ピッカーが右側なら左隣に隙間なく配置される
+    local left_win, left_buf = make_picker_window(3, 64, 12, 4, "rounded", "NW")
+    local left_pbox = window_outer_box(left_win)
+    local left_geo = Picker._help_geometry(left_win, 15, 5)
+    assert_true(left_geo ~= nil, "ピッカーが右側でもヘルプ配置が計算できる")
+    if left_geo then
+      local hwin, hbuf = open_help_window(left_geo, "rounded")
+      local hbox = window_outer_box(hwin)
+      assert_eq(hbox.right, left_pbox.left,
+        "ピッカーが右側ならヘルプ外枠が隙間なく左隣に隣接する")
+      assert_true(hbox.right <= left_pbox.left, "左隣配置でピッカー外枠と重ならない")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(left_win, left_buf)
+
+    -- 左右の残り幅が同数なら右側に配置される
+    local tie_win, tie_buf = make_picker_window(3, 33, 12, 4, "rounded", "NW")
+    local tie_pbox = window_outer_box(tie_win)
+    local tie_geo = Picker._help_geometry(tie_win, 15, 5)
+    assert_true(tie_geo ~= nil, "左右同数の画面でもヘルプ配置が計算できる")
+    if tie_geo then
+      local hwin, hbuf = open_help_window(tie_geo, "rounded")
+      local hbox = window_outer_box(hwin)
+      assert_eq(hbox.left, tie_pbox.right, "左右の残り幅が同数なら右隣に配置される")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(tie_win, tie_buf)
+
+    -- 下寄り anchor ではヘルプ外枠の下端がピッカー外枠の下端に揃う
+    local bottom_win, bottom_buf = make_picker_window(23, 2, 12, 4, "rounded", "SW")
+    local bottom_pbox = picker_outer_box(bottom_win)
+    local bottom_geo = Picker._help_geometry(bottom_win, 15, 5)
+    assert_true(bottom_geo ~= nil, "SW ピッカーでもヘルプ配置が計算できる")
+    if bottom_geo then
+      local hwin, hbuf = open_help_window(bottom_geo, "rounded")
+      local hbox = window_outer_box(hwin)
+      assert_eq(hbox.bottom, bottom_pbox.bottom,
+        "SW ピッカーではヘルプ外枠の下端が揃う")
+      assert_eq(hbox.left, bottom_pbox.right, "SW ピッカーでも右隣に隣接する")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(bottom_win, bottom_buf)
+
+    -- タブライン・ステータスライン表示時は利用可能領域へクランプされる
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    local clamp_win, clamp_buf = make_picker_window(23, 2, 12, 4, "rounded", "SW")
+    local clamp_geo = Picker._help_geometry(clamp_win, 15, 5)
+    assert_true(clamp_geo ~= nil, "余白表示時もヘルプ配置が計算できる")
+    if clamp_geo then
+      local hwin, hbuf = open_help_window(clamp_geo, "rounded")
+      local hbox = window_outer_box(hwin)
+      assert_true(hbox.top >= 1, "ヘルプ外枠がタブライン行に重ならない")
+      assert_eq(hbox.bottom, 24 - vim.o.cmdheight - 1,
+        "下寄りピッカーでもヘルプ外枠がステータスライン直前にクランプされる")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(clamp_win, clamp_buf)
+
+    -- ボーダーの太さに追従する (double は上下左右1セル)
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+    config.setup({ window = { border = "double" } })
+    local double_win, double_buf = make_picker_window(3, 2, 12, 4, "rounded", "NW")
+    local double_pbox = window_outer_box(double_win)
+    local double_geo = Picker._help_geometry(double_win, 15, 5)
+    assert_true(double_geo ~= nil, "double ボーダーでもヘルプ配置が計算できる")
+    if double_geo then
+      local hwin, hbuf = open_help_window(double_geo, "double")
+      local hbox = window_outer_box(hwin)
+      assert_eq(hbox.left, double_pbox.right,
+        "double ボーダーでもヘルプ外枠が隙間なく隣接する")
+      assert_true(hbox.left >= double_pbox.right,
+        "double ボーダーでもピッカー外枠と重ならない")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(double_win, double_buf)
+
+    -- 左右非対称な shadow ボーダーでも外枠が重ならない
+    config.setup({ window = { border = "shadow" } })
+    local shadow_win, shadow_buf = make_picker_window(3, 2, 12, 4, "rounded", "NW")
+    local shadow_pbox = window_outer_box(shadow_win)
+    local shadow_geo = Picker._help_geometry(shadow_win, 15, 5)
+    assert_true(shadow_geo ~= nil, "shadow ボーダーでもヘルプ配置が計算できる")
+    if shadow_geo then
+      local hwin, hbuf = open_help_window(shadow_geo, "shadow")
+      local hbox = window_outer_box(hwin)
+      assert_eq(hbox.left, shadow_pbox.right,
+        "shadow ボーダーでもヘルプ外枠が隙間なく隣接する")
+      assert_true(hbox.left >= shadow_pbox.right,
+        "shadow ボーダーでもピッカー外枠と重ならない")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(shadow_win, shadow_buf)
+
+    -- 極端に狭い画面では画面内に収まるようクランプされる
+    config.setup({ window = { border = "rounded" } })
+    vim.o.columns = 20
+    vim.o.lines = 24
+    local narrow_win, narrow_buf = make_picker_window(3, 0, 15, 4, "rounded", "NW")
+    local narrow_geo = Picker._help_geometry(narrow_win, 8, 5)
+    assert_true(narrow_geo ~= nil, "狭い画面でもヘルプ配置が計算できる")
+    if narrow_geo then
+      local hwin, hbuf = open_help_window(narrow_geo, "rounded")
+      local hbox = window_outer_box(hwin)
+      assert_true(hbox.left >= 0 and hbox.right <= 20,
+        "狭い画面でもヘルプ外枠が画面内に収まる")
+      assert_eq(hbox.right, 20, "狭い画面では右端にクランプされる")
+      close_pair(hwin, hbuf)
+    end
+    close_pair(narrow_win, narrow_buf)
+  end
+
+  local ok, err = pcall(run_tests)
+
+  for _, w in ipairs(created_wins) do
+    if vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(created_bufs) do
+    if vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
+-- ヘルプウィンドウの実際の隣接配置
+----------------------------------------------------------------------
+suite("picker.lua (ヘルプの隣接配置)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_pre_winid = vim.g.bufctl_pre_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  local function reset_globals()
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    vim.g.bufctl_pre_winid = nil
+    vim.g.bufctl_help_winid = nil
+    vim.g.bufctl_help_bufnr = nil
+    vim.g.bufctl_preview_winid = nil
+    vim.g.bufctl_preview_bufnr = nil
+    vim.g.bufctl_orig_guicursor = nil
+  end
+
+  local function run_buf_map(bufnr, lhs)
+    if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+      return false
+    end
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+      if map.lhs == lhs and type(map.callback) == "function" then
+        map.callback()
+        return true
+      end
+    end
+    return false
+  end
+
+  local function border_thickness(border)
+    local t = { top = 0, right = 0, bottom = 0, left = 0 }
+    if type(border) ~= "table" then
+      if border == nil or border == "none" or border == "" then
+        return t
+      elseif border == "shadow" then
+        t.right, t.bottom = 1, 1
+        return t
+      end
+      return { top = 1, right = 1, bottom = 1, left = 1 }
+    end
+    local function visible(side)
+      if type(side) == "table" then
+        side = side[1]
+      end
+      return type(side) == "string" and side ~= ""
+    end
+    t.top = visible(border[2]) and 1 or 0
+    t.right = visible(border[4]) and 1 or 0
+    t.bottom = visible(border[6]) and 1 or 0
+    t.left = visible(border[8]) and 1 or 0
+    return t
+  end
+
+  -- ピッカーの実際の設定と anchor から外枠 (ボーダー含む) を求める
+  local function picker_outer_box(winid)
+    local pcfg = vim.api.nvim_win_get_config(winid)
+    local t = border_thickness(pcfg.border)
+    local outer_width = pcfg.width + t.left + t.right
+    local outer_height = pcfg.height + t.top + t.bottom
+    local left, top, bottom
+    if pcfg.relative == "editor" then
+      left = pcfg.col
+      if pcfg.anchor == "NE" or pcfg.anchor == "SE" then
+        left = left - outer_width
+      end
+      left = math.max(0, math.min(vim.o.columns - outer_width, left))
+      if pcfg.anchor == "SW" or pcfg.anchor == "SE" then
+        bottom = pcfg.row
+        top = bottom - outer_height
+      else
+        top = pcfg.row
+        bottom = top + outer_height
+      end
+    else
+      local pos = vim.api.nvim_win_get_position(winid)
+      left = pos[2]
+      top = pos[1]
+      bottom = top + outer_height
+    end
+    return {
+      left = left,
+      right = left + outer_width,
+      top = top,
+      bottom = bottom,
+      width = pcfg.width,
+      height = pcfg.height,
+    }
+  end
+
+  -- ヘルプの実際の位置とボーダーから外枠を求める
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local t = border_thickness(wcfg.border)
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + t.left + t.right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + t.top + t.bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
+  end
+
+  local function expected_side(pbox)
+    local left_outer = math.max(0, pbox.left)
+    local right_outer = math.max(0, vim.o.columns - pbox.right)
+    if right_outer >= left_outer then
+      return "right"
+    end
+    return "left"
+  end
+
+  local function check_help_placement(label, picker, picker_winid, anchor)
+    local picker_bufnr = picker.bufnr
+    assert_true(run_buf_map(picker_bufnr, "g?"), label .. " で g? でヘルプが開く")
+    local help_winid = picker.help_winid
+    local help_bufnr = picker.help_bufnr
+    assert_true(help_winid ~= nil and vim.api.nvim_win_is_valid(help_winid),
+      label .. " のヘルプウィンドウが開く")
+    local pbox = picker_outer_box(picker_winid)
+    local hbox = window_outer_box(help_winid)
+    local side = expected_side(pbox)
+    if side == "right" then
+      assert_eq(hbox.left, pbox.right,
+        label .. " でヘルプ外枠がピッカー外枠に隙間なく右隣接する")
+      assert_true(hbox.left >= pbox.right, label .. " でピッカー外枠と重ならない")
+    else
+      assert_eq(hbox.right, pbox.left,
+        label .. " でヘルプ外枠がピッカー外枠に隙間なく左隣接する")
+      assert_true(hbox.right <= pbox.left, label .. " でピッカー外枠と重ならない")
+    end
+    if anchor == "SW" or anchor == "SE" then
+      assert_eq(hbox.bottom, pbox.bottom,
+        label .. " でヘルプ外枠の下端がピッカー外枠の下端に揃う")
+    else
+      assert_eq(hbox.top, pbox.top,
+        label .. " でヘルプ外枠の上端がピッカー外枠の上端に揃う")
+    end
+    local avail_top = 0
+    if vim.o.showtabline == 2 then
+      avail_top = 1
+    end
+    local avail_bottom = vim.o.lines - vim.o.cmdheight
+    if vim.o.laststatus ~= 0 then
+      avail_bottom = avail_bottom - 1
+    end
+    assert_true(hbox.top >= avail_top, label .. " でヘルプ外枠が上にはみ出さない")
+    assert_true(hbox.bottom <= avail_bottom, label .. " でヘルプ外枠が下にはみ出さない")
+    -- ヘルプの内容サイズが従来どおり最長行幅・行数に一致する
+    local help_lines = vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false)
+    local current_win = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(picker_winid)
+    local help_max = 0
+    for _, line in ipairs(help_lines) do
+      help_max = math.max(help_max, vim.fn.strdisplaywidth(line))
+    end
+    vim.api.nvim_set_current_win(current_win)
+    local hcfg = vim.api.nvim_win_get_config(help_winid)
+    assert_eq(hcfg.width, math.max(1, help_max), label .. " のヘルプ幅が最長行に一致する")
+    assert_eq(hcfg.height, #help_lines, label .. " のヘルプ高さが行数に一致する")
+  end
+
+  local function run_tests()
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "help_placement_target.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "help_1", "help_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    -- 4隅それぞれでピッカーとヘルプが隣接し、縦位置が anchor に合う
+    local cases = {
+      { pos = "bottom-left", anchor = "SW" },
+      { pos = "top-left", anchor = "NW" },
+      { pos = "top-right", anchor = "NE" },
+      { pos = "bottom-right", anchor = "SE" },
+    }
+    for _, case in ipairs(cases) do
+      reset_globals()
+      config.setup({ window = { position = case.pos, border = "rounded" } })
+      local picker = Picker.new()
+      picker:open()
+      local picker_winid = picker.winid
+      assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+        case.pos .. " のピッカーが開く")
+      local pcfg = vim.api.nvim_win_get_config(picker_winid)
+      assert_eq(pcfg.anchor, case.anchor, case.pos .. " のピッカーの anchor が " .. case.anchor)
+      check_help_placement(case.pos, picker, picker_winid, case.anchor)
+      picker:close()
+    end
+
+    -- 余白表示時 (タブライン・ステータスライン) でも画面内に収まる
+    reset_globals()
+    config.setup({ window = { position = "bottom-left", border = "rounded" } })
+    vim.o.showtabline = 2
+    vim.o.laststatus = 2
+    local margin_picker = Picker.new()
+    margin_picker:open()
+    local margin_winid = margin_picker.winid
+    assert_true(margin_winid ~= nil and vim.api.nvim_win_is_valid(margin_winid),
+      "余白表示時のピッカーが開く")
+    check_help_placement("余白表示時", margin_picker, margin_winid, "SW")
+    margin_picker:close()
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    -- ボーダー種別 (double / 非対称 shadow) でも枠が干渉しない
+    for _, border in ipairs({ "double", "shadow" }) do
+      reset_globals()
+      config.setup({ window = { position = "bottom-left", border = border } })
+      local picker = Picker.new()
+      picker:open()
+      local picker_winid = picker.winid
+      assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+        border .. " ボーダーのピッカーが開く")
+      check_help_placement(border .. " ボーダー", picker, picker_winid, "SW")
+      picker:close()
+    end
+
+    -- relative=win でも実際の位置から計算され枠が干渉しない
+    reset_globals()
+    config.setup({ window = { relative = "win", position = "top-left", border = "rounded" } })
+    vim.cmd("vsplit")
+    vim.cmd("wincmd l")
+    local parent_win = vim.api.nvim_get_current_win()
+    local parent_pos = vim.api.nvim_win_get_position(parent_win)
+    assert_true(parent_pos[2] > 0, "相対指定テストの親ウィンドウが画面左端以外にある")
+    local rel_picker = Picker.new()
+    rel_picker:open()
+    local rel_winid = rel_picker.winid
+    assert_true(rel_winid ~= nil and vim.api.nvim_win_is_valid(rel_winid),
+      "relative=win のピッカーが開く")
+    local rel_pcfg = vim.api.nvim_win_get_config(rel_winid)
+    assert_eq(rel_pcfg.relative, "win", "ピッカーが relative=win で開く")
+    local rel_pbox = picker_outer_box(rel_winid)
+    assert_true(rel_pbox.left > 0, "relative=win のピッカーが左端以外に位置する")
+    check_help_placement("relative=win", rel_picker, rel_winid, "NW")
+    rel_picker:close()
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: 追加されたウィンドウ・バッファを閉じて設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_pre_winid = orig_pre_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
+-- ドキュメント
+----------------------------------------------------------------------
 suite("doc/bufctl.txt", function()
   local doc_path = repo_root .. "/doc/bufctl.txt"
   assert_eq(vim.fn.filereadable(doc_path), 1, "doc/bufctl.txt が存在する")
