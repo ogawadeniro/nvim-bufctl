@@ -1258,6 +1258,37 @@ suite("コマンド・キーマップ", function()
 end)
 
 ----------------------------------------------------------------------
+-- ヘルスチェック (health.lua)
+----------------------------------------------------------------------
+suite("health.lua", function()
+  local ok, health = pcall(require, "bufctl.health")
+  assert_true(ok, "require('bufctl.health') がエラーなく完了する")
+  if ok then
+    assert_eq(type(health.check), "function", "health.check が存在する")
+    -- ヘッドレス環境でも check() がエラーで落ちないことを確認する
+    local check_ok, check_err = pcall(health.check)
+    assert_true(check_ok, "check() がエラーなく実行できる" .. (check_ok and "" or (": " .. vim.inspect(check_err))))
+  end
+end)
+
+----------------------------------------------------------------------
+-- vimdoc ヘルプ (doc/bufctl.txt)
+----------------------------------------------------------------------
+suite("doc/bufctl.txt", function()
+  local doc_path = repo_root .. "/doc/bufctl.txt"
+  assert_eq(vim.fn.filereadable(doc_path), 1, "doc/bufctl.txt が存在する")
+  local content = table.concat(vim.fn.readfile(doc_path), "\n")
+  assert_true(content:find("*bufctl.txt*", 1, true) ~= nil, "*bufctl.txt* タグが含まれる")
+  assert_true(content:find("*bufctl*", 1, true) ~= nil, "*bufctl* タグが含まれる")
+  assert_true(content:find("*bufctl-setup*", 1, true) ~= nil, "*bufctl-setup* タグが含まれる")
+  assert_true(content:find("*bufctl-keymaps*", 1, true) ~= nil, "*bufctl-keymaps* タグが含まれる")
+  -- デフォルト設定の一部が記載されているか確認する
+  assert_true(content:find("max_width = 80", 1, true) ~= nil, "デフォルトの window.max_width が記載されている")
+  assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
+  assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
+end)
+
+----------------------------------------------------------------------
 -- 結果
 ----------------------------------------------------------------------
 io.write(string.format("\n=== %d passed, %d failed ===\n", passed, failed))
