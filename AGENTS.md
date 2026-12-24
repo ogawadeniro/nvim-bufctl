@@ -56,6 +56,8 @@ Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vi
 
 Auxiliary float windows share state via globals: help uses `vim.g.bufctl_help_winid` / `vim.g.bufctl_help_bufnr`, and preview uses `vim.g.bufctl_preview_winid` / `vim.g.bufctl_preview_bufnr`. This state is cleaned up when its window or buffer becomes invalid, when `Picker.new()` finds a valid preview but no valid picker window (orphan), and when the picker closes (`Picker:close()` or external close via the `WinClosed` autocmd).
 
+Float windows show left-aligned titles on their top border when a border is drawn. The title strings include a space at both ends: `" BufCtl "` (picker), `" BufCtl Help "` (help), and `" BufCtl Preview "` (preview). The help window opens next to the picker on the side with the wider remaining space (right on a tie), touching the picker's outer border without overlap, aligned to the picker's top or bottom by its anchor and clamped to the available screen area. If the help does not fit on the chosen side but fits on the other side, it uses the other side; if it is taller than the available area, its top aligns with the area's top and the bottom may extend past it; if it is wider than the screen, its left edge is clamped to 0 and the right side may extend off-screen. The help is refreshed to follow picker relocation (`_ensure_window`) and size changes after buffer deletion (`_refresh_after_delete`).
+
 ## Language
 
 All comments, notifications, and UI strings are in Japanese.

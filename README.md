@@ -6,6 +6,10 @@ Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `
 
 The preview opens as a focusable floating window next to the picker, updates as the selection moves, and closes together with the picker. Press `p` again in either the picker or the preview to hide it; closing it while the preview has focus returns focus to the picker.
 
+Each floating window shows a left-aligned title on its top border when a border is drawn. The titles include one space before and after the text: `" BufCtl "` for the picker, `" BufCtl Help "` for the help, and `" BufCtl Preview "` for the preview.
+
+The keymap help (`g?`) opens next to the picker on the side with the wider remaining space (right on a tie), touching the picker's outer border with no gap so their borders do not overlap. If the help does not fit on the chosen side but fits on the other side, it is placed on the other side. Vertically it is aligned with the picker's top or bottom according to the picker's anchor and clamped inside the available area (excluding the tabline, statusline, and command line). If the help is taller than the available area, its top aligns with the top of the available area and the bottom may extend past it. If the help is wider than the screen, its left edge is clamped to 0 and the right side may extend off-screen.
+
 ## Requirements
 
 - Neovim **0.9.5+** (uses `vim.fn.getbufinfo`, `vim.api.nvim_open_win`, `vim.fs.basename`)

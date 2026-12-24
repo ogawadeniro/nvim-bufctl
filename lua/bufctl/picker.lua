@@ -14,6 +14,11 @@ local augroup = vim.api.nvim_create_augroup('bufctl', {})
 -- 省略記号 (U+2026)。表示幅は ambiwidth 設定に依存するため都度計測する
 local ELLIPSIS = "…"
 
+-- 各フロートウィンドウに表示するタイトル (両端にスペースを入れてボーダーと離す)
+local PICKER_TITLE = " BufCtl "
+local HELP_TITLE = " BufCtl Help "
+local PREVIEW_TITLE = " BufCtl Preview "
+
 -- 描画幅 (セル数) を統一して計測する
 -- タブ・全角文字・ambiwidth を考慮して strdisplaywidth で統一計測する
 local function display_width(text)
@@ -140,40 +145,78 @@ local function border_thickness(border)
     }
 end
 
+-- ピッカーの外枠 (ボーダー含む) の位置と左右の残り幅を求める
+-- relative が 'editor' 以外でも絶対座標で計算する
+-- @param picker_winid number: ピッカーのウィンドウID
+-- @return table: { columns, picker_left, picker_right, left_outer, right_outer, picker_top, picker_bottom, anchor }
+local function picker_outer_frame(picker_winid)
+    local columns = vim.o.columns
+    local pcfg = vim.api.nvim_win_get_config(picker_winid)
+    local anchor = pcfg.anchor or 'NW'
+    -- ピッカー外枠 (ボーダー含む) の幅・高さを先に求める
+    local pborder = border_thickness(pcfg.border)
+    local picker_width = (pcfg.width or 0) + pborder.left + pborder.right
+    local picker_height = (pcfg.height or 0) + pborder.top + pborder.bottom
+    -- ピッカー外枠の左端・上端・下端を求める
+    local picker_left, picker_top, picker_bottom
+    if pcfg.relative == 'editor' then
+        -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
+        -- anchor と col / row からピッカー外枠の位置を求める
+        picker_left = pcfg.col or 0
+        if anchor == 'NE' or anchor == 'SE' then
+            picker_left = picker_left - picker_width
+        end
+        local row = pcfg.row or 0
+        if anchor == 'SW' or anchor == 'SE' then
+            picker_top = row - picker_height
+        else
+            picker_top = row
+        end
+        -- 縦位置もタブライン・ステータスライン・コマンドラインを除いた
+        -- 利用可能領域へクランプする (row 上書きや端末縮小で Neovim が
+        -- ピッカーを縦クランプしても実位置とずれないようにする)
+        local avail_top = tabline_height()
+        local avail_bottom = vim.o.lines - vim.o.cmdheight - statusline_height()
+        local max_top = avail_bottom - picker_height
+        if max_top < avail_top then
+            max_top = avail_top
+        end
+        picker_top = math.max(avail_top, math.min(max_top, picker_top))
+        picker_bottom = picker_top + picker_height
+    else
+        -- 'editor' 以外では col / row が画面の絶対座標ではないため、
+        -- ボーダー外枠基準の絶対座標を返す nvim_win_get_position を使う
+        local ppos = vim.api.nvim_win_get_position(picker_winid)
+        picker_left = ppos[2]
+        picker_top = ppos[1]
+        picker_bottom = picker_top + picker_height
+    end
+    -- ピッカー幅が画面幅を超える場合も含め、Neovim の実際の配置と同じく
+    -- 画面内に収まる左端へクランプする (右隅配置で端末を縮小した場合に備える)
+    picker_left = math.max(0, math.min(columns - picker_width, picker_left))
+    local picker_right = picker_left + picker_width
+    -- ピッカーの左右に残っている外枠幅 (はみ出し分は 0 として扱う)
+    return {
+        columns = columns,
+        picker_left = picker_left,
+        picker_right = picker_right,
+        left_outer = math.max(0, picker_left),
+        right_outer = math.max(0, columns - picker_right),
+        picker_top = picker_top,
+        picker_bottom = picker_bottom,
+        anchor = anchor,
+    }
+end
+
 -- ピッカーに隣接するプレビューウィンドウの配置を計算する
 -- 縦はタブライン・ステータスライン分を除いた領域いっぱい、横は残り幅いっぱい
 -- ボーダー込みでも入り切らない場合はプレビューを表示できないものとして nil を返す
 -- @param picker_winid number: ピッカーのウィンドウID
 -- @return table|nil: { row, col, width, height } (width/height はボーダーを除く内寸)。入り切らなければ nil
 local function preview_geometry(picker_winid)
-    local columns = vim.o.columns
     local total_lines = vim.o.lines
     local cfg = config.get()
-    local pcfg = vim.api.nvim_win_get_config(picker_winid)
-    -- ピッカー外枠 (ボーダー含む) の幅を先に求める
-    local pborder = border_thickness(pcfg.border)
-    local picker_width = (pcfg.width or 0) + pborder.left + pborder.right
-    -- ピッカー外枠の左端を求める
-    local picker_left
-    if pcfg.relative == 'editor' then
-        -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
-        -- anchor と col からピッカー外枠の左端を求める
-        picker_left = pcfg.col or 0
-        if pcfg.anchor == 'NE' or pcfg.anchor == 'SE' then
-            picker_left = picker_left - picker_width
-        end
-    else
-        -- 'editor' 以外では col が画面の絶対座標ではないため、
-        -- ボーダー外枠基準の絶対座標を返す nvim_win_get_position を使う
-        local ppos = vim.api.nvim_win_get_position(picker_winid)
-        picker_left = ppos[2]
-    end
-    -- ピッカー幅が画面幅を超える場合も含め、Neovim の実際の配置と同じく
-    -- 画面内に収まる左端へクランプする (右隅配置で端末を縮小した場合に備える)
-    picker_left = math.max(0, math.min(columns - picker_width, picker_left))
-    -- ピッカーの左右に残っている外枠幅 (はみ出し分は 0 として扱う)
-    local left_outer = math.max(0, picker_left)
-    local right_outer = math.max(0, columns - (picker_left + picker_width))
+    local frame = picker_outer_frame(picker_winid)
     -- プレビューのボーダー厚み
     local vborder = border_thickness(cfg.window.border)
     -- 縦方向はタブライン・ステータスライン分を除いた利用可能領域いっぱい
@@ -186,12 +229,12 @@ local function preview_geometry(picker_winid)
     end
     -- 残り幅が広い側に配置する (同数なら右)
     local outer_left, outer_width
-    if right_outer >= left_outer then
-        outer_left = picker_left + picker_width
-        outer_width = right_outer
+    if frame.right_outer >= frame.left_outer then
+        outer_left = frame.picker_right
+        outer_width = frame.right_outer
     else
         outer_left = 0
-        outer_width = left_outer
+        outer_width = frame.left_outer
     end
     -- 横がボーダーと最低1セルの内寸に満たなければ表示できない
     if outer_width < vborder.left + vborder.right + 1 then
@@ -208,6 +251,71 @@ end
 
 -- テストから配置計算を検証できるよう内部関数として公開する
 Picker._preview_geometry = preview_geometry
+
+-- ヘルプウィンドウをピッカーの隣に配置する座標を計算する
+-- 横は残り幅が広い側 (同数なら右) に隙間なく隣接させ、収まらなければ逆側が収まる場合のみ
+-- 逆側へ切り替え、どちらにも収まらない場合は左端を画面内へクランプする
+-- (ヘルプ幅が画面幅を超える場合は左端を 0 にして右側がはみ出し得る)
+-- 縦はピッカーの anchor に合わせて上下を揃え、利用可能領域へクランプする
+-- (ヘルプ高さが利用可能領域を超える場合は上端を利用可能領域の上端に合わせ、下側がはみ出し得る)
+-- @param picker_winid number: ピッカーのウィンドウID
+-- @param width number: ヘルプの内容幅 (ボーダー除く)
+-- @param height number: ヘルプの内容高さ (ボーダー除く)
+-- @return table: { row, col, width, height } (width/height はボーダーを除く内寸)
+local function help_geometry(picker_winid, width, height)
+    local total_lines = vim.o.lines
+    local cfg = config.get()
+    local frame = picker_outer_frame(picker_winid)
+    -- ヘルプ外枠 (ボーダー含む) のサイズ
+    local hborder = border_thickness(cfg.window.border)
+    local outer_width = width + hborder.left + hborder.right
+    local outer_height = height + hborder.top + hborder.bottom
+    -- まず残り幅が広い側を選び、収まらない場合は逆側が収まるならそちらへ切り替える
+    local fits_right = frame.right_outer >= outer_width
+    local fits_left = frame.left_outer >= outer_width
+    local place_right = frame.right_outer >= frame.left_outer
+    if place_right then
+        if not fits_right and fits_left then
+            place_right = false
+        end
+    elseif not fits_left and fits_right then
+        place_right = true
+    end
+    local outer_left
+    if place_right then
+        outer_left = frame.picker_right
+    else
+        outer_left = frame.picker_left - outer_width
+    end
+    -- 極端に狭い画面でも左端は画面内へクランプする (ピッカーへの隣接を優先)
+    -- ヘルプ幅が画面幅を超える場合は左端が 0 になり右側がはみ出し得る
+    outer_left = math.max(0, math.min(frame.columns - outer_width, outer_left))
+    -- 縦位置はピッカーの基準に合わせる (下寄りなら下端、上寄りなら上端を揃える)
+    local avail_top = tabline_height()
+    local avail_bottom = total_lines - vim.o.cmdheight - statusline_height()
+    local outer_top
+    if frame.anchor == 'SW' or frame.anchor == 'SE' then
+        outer_top = frame.picker_bottom - outer_height
+    else
+        outer_top = frame.picker_top
+    end
+    -- タブライン・ステータスライン・コマンドラインにはみ出さないようクランプする
+    -- ヘルプ高さが利用可能領域を超える場合は上端を avail_top に合わせ、下側がはみ出し得る
+    local max_top = avail_bottom - outer_height
+    if max_top < avail_top then
+        max_top = avail_top
+    end
+    outer_top = math.max(avail_top, math.min(max_top, outer_top))
+    return {
+        row = outer_top,
+        col = outer_left,
+        width = width,
+        height = height,
+    }
+end
+
+-- テストから配置計算を検証できるよう内部関数として公開する
+Picker._help_geometry = help_geometry
 
 -- フロートではない通常ウィンドウかどうか
 local function is_normal_window(winid)
@@ -448,6 +556,45 @@ function Picker:_close_help(restore_focus)
     end
 end
 
+-- ヘルプウィンドウを開いたままピッカーの位置・サイズ変更へ追従させる
+function Picker:_refresh_help()
+    if not (self.help_winid or self.help_bufnr) then
+        return
+    end
+    local win_ok = self.help_winid ~= nil and vim.api.nvim_win_is_valid(self.help_winid)
+    local buf_ok = self.help_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.help_bufnr)
+    if not (win_ok and buf_ok) then
+        -- 無効になったヘルプは既存の状態管理に合わせて閉じて掃除する
+        self:_close_help(false)
+        return
+    end
+    -- ピッカー自体が無効ならヘルプも残さず掃除する
+    if not (self.winid and vim.api.nvim_win_is_valid(self.winid)) then
+        self:_close_help(false)
+        return
+    end
+    local hcfg = vim.api.nvim_win_get_config(self.help_winid)
+    local width = hcfg.width
+    local height = hcfg.height
+    if type(width) ~= 'number' or type(height) ~= 'number' then
+        return
+    end
+    local geo = help_geometry(self.winid, width, height)
+    local cfg = config.get()
+    -- 内容サイズは変えず、最新のピッカー位置・ボーダー・タイトルに合わせて再配置する
+    pcall(vim.api.nvim_win_set_config, self.help_winid, {
+        relative = 'editor',
+        anchor = 'NW',
+        row = geo.row,
+        col = geo.col,
+        width = geo.width,
+        height = geo.height,
+        border = cfg.window.border,
+        title = HELP_TITLE,
+        title_pos = 'left',
+    })
+end
+
 -- プレビューウィンドウを閉じてバッファを破棄する
 function Picker:_close_preview()
     local closed = false
@@ -568,7 +715,11 @@ function Picker:_ensure_window(rows, skip_toggle)
             anchor = placement.anchor,
             row = placement.row,
             col = placement.col,
+            title = PICKER_TITLE,
+            title_pos = 'left',
         })
+        -- 開いているヘルプも新しいピッカー位置に合わせて再配置する
+        self:_refresh_help()
         vim.fn.win_gotoid(self.winid)
         -- Enter の戻り先を新しい Picker インスタンスへ引き継げるよう保存する
         vim.g.bufctl_pre_winid = self.pre_winid
@@ -596,6 +747,8 @@ function Picker:_ensure_window(rows, skip_toggle)
         style = cfg.window.style,
         relative = cfg.window.relative,
         anchor = placement.anchor,
+        title = PICKER_TITLE,
+        title_pos = 'left',
     })
 
     self.bufnr = bufnr
@@ -860,19 +1013,20 @@ function Picker:_on_help()
     -- 外部操作でヘルプウィンドウが閉じられたらバッファも破棄させる
     vim.api.nvim_set_option_value('bufhidden', 'wipe', { buf = bufnr })
 
-    -- 画面中央付近に配置する
-    local row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1)
-    local col = math.max(0, math.floor((vim.o.columns - width) / 2))
+    -- ピッカーの隣 (残り幅が広い側) に隙間なく配置する
+    local geo = help_geometry(self.winid, width, height)
     local winid = vim.api.nvim_open_win(bufnr, true, {
         width = width,
         height = height,
-        col = col,
-        row = row,
+        col = geo.col,
+        row = geo.row,
         focusable = true,
         border = cfg.window.border,
         style = cfg.window.style,
         relative = 'editor',
         anchor = 'NW',
+        title = HELP_TITLE,
+        title_pos = 'left',
     })
 
     self.help_winid = winid
@@ -932,6 +1086,8 @@ function Picker:_render_preview(item)
         width = geo.width,
         height = geo.height,
         border = config.get().window.border,
+        title = PREVIEW_TITLE,
+        title_pos = 'left',
     })
     -- 再表示やキー変更時にもプレビュー側のフォーカスキーを最新にする
     self:_setup_preview_keymaps()
@@ -999,6 +1155,8 @@ function Picker:_on_preview()
         style = cfg.window.style,
         relative = 'editor',
         anchor = 'NW',
+        title = PREVIEW_TITLE,
+        title_pos = 'left',
     })
     self.preview_winid = winid
     self.preview_bufnr = bufnr
@@ -1116,10 +1274,14 @@ function Picker:_refresh_after_delete()
     vim.api.nvim_win_set_config(self.winid, {
         height = #self.items,
         width = self:_window_width(rows),
+        title = PICKER_TITLE,
+        title_pos = 'left',
     })
     -- 行数が減ってカーソルが範囲外にならないよう、有効範囲にクランプして設定する
     local row = math.min(vim.api.nvim_win_get_cursor(self.winid)[1], #self.items)
     vim.api.nvim_win_set_cursor(self.winid, { row, 0 })
+    -- ピッカー幅・高さの変化に合わせてヘルプも再配置する
+    self:_refresh_help()
     -- プレビューが開いていれば削除後の選択行に合わせて更新する
     self:_update_preview()
 end
