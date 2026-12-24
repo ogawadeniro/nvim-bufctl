@@ -62,10 +62,10 @@ defaults:
 require('bufctl').setup({
   notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
   icons = {
-    dir     = "󰉋",
-    term    = "",
-    file    = "",
-    current = "▶",
+    dir      = "󰉋",
+    term     = "",
+    file     = "",
+    current  = "▶", -- Accepted for compatibility; not used for rendering.
     modified = "", -- Accepted for compatibility; not used for rendering.
   },
   keymaps = {
@@ -91,10 +91,11 @@ require('bufctl').setup({
     col       = false, -- Override the window column (number); false uses the position.
   },
   highlights = {
-    indicator = { fg = '#89b4fa', bold = true },
-    modified  = { fg = '#f9e2af' },
-    term      = { fg = '#a6e3a1' },
-    nofile    = { link = 'Statement' },
+    current   = { underline = true }, -- Underline the current buffer name.
+    modified  = { bold = true }, -- Bold the name of modified buffers.
+    term      = { fg = '#a6e3a1' }, -- Green name for terminal buffers.
+    nofile    = { fg = '#6c7086' }, -- Muted color for No Name buffers.
+    indicator = { fg = '#89b4fa', bold = true }, -- Accepted for compatibility; unused.
   },
 })
 ```
@@ -141,22 +142,28 @@ Calling `setup()` again rebuilds the configuration from the defaults merged with
 When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
 Icon strings should not contain leading or trailing spaces; the plugin adds
-the spacing when rendering rows. Each row begins with two fixed cells: the
-first cell holds `current` or a space, and the second cell is a separator
-space. The buffer icon (`dir`, `term`, or `file`) comes immediately after
-those two cells and is followed by a space before the buffer name, so the
-file-type icon column lines up on every row. `current` is used only in the
-leading slot and has no extra trailing space. Because rows are assembled by
-simple string concatenation, `current` must be one display cell wide (taking
-`ambiwidth` into account); if a wider value is used, the file-type icon
-column will not line up. Trailing spaces on any icon add extra spacing.
+the spacing when rendering rows. Each row begins directly with the buffer
+icon (`dir`, `term`, or `file`), followed by a single space and the buffer
+name, so the file-type icon column lines up on every row. Leading or
+trailing spaces on any icon add extra spacing.
 
-Modified buffers are shown by coloring the buffer name yellow instead of
-showing an icon; set the color with `highlights.modified` (default
-`#f9e2af`). This color takes precedence over the green terminal name
-(`highlights.term`) and the `No Name` highlight (`highlights.nofile`).
-`icons.modified` is still accepted for compatibility but is not used for
-rendering.
+Buffer state is shown by styling the buffer name rather than by an extra
+icon or leading slot:
+
+  State              Appearance
+  Current buffer     underlined buffer name
+  Modified buffer    bold buffer name
+  Terminal buffer    green buffer name
+  No name buffer     disabled/muted color buffer name (displayed as `No Name`)
+
+These styles can be combined: the color comes from the terminal or No Name
+base, and current (underline) and modified (bold) attributes are added on
+top. For example, a current modified buffer has an underlined bold name,
+and a modified terminal buffer has a green bold name. Configure them with
+`highlights.current`, `highlights.modified`, `highlights.term`, and
+`highlights.nofile`. `icons.current`, `icons.modified`, and
+`highlights.indicator` are still accepted for compatibility but are not
+used for rendering.
 
 You can also open the picker programmatically or via a command:
 
