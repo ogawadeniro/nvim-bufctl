@@ -182,7 +182,7 @@ require('bufctl').open()
 
 ## Help
 
-See `:help bufctl` for the full documentation (setup, defaults, keymaps, commands).
+See `:help bufctl` for usage documentation. See the sections above for detailed behavior.
 
 To verify your environment (Neovim version, optional dependencies, module loading, and configuration), run:
 

@@ -7422,6 +7422,13 @@ suite("doc/bufctl.txt", function()
   assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
   assert_true(content:find("preview = 'p'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
   assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
+  -- window.anchor / row / col の上書き仕様がコメントで分かるか確認する
+  assert_true(content:find("Override anchor ('NW'/'NE'/'SW'/'SE'); other values keep position.", 1, true) ~= nil,
+    "window.anchor の上書き値の注記が記載されている")
+  assert_true(content:find("Override row with a number; false uses position.", 1, true) ~= nil,
+    "window.row の数値上書きと false の注記が記載されている")
+  assert_true(content:find("Override column with a number; false uses position.", 1, true) ~= nil,
+    "window.col の数値上書きと false の注記が記載されている")
   -- 英語の見出しと構成が維持されているか確認する
   local headings = {
     "1. INTRODUCTION",
@@ -7486,6 +7493,11 @@ suite("doc/bufctl.txt", function()
     "vim.pack.add がテーブル引数形式で記載されている")
   assert_true(content:find("Neovim 0.12+", 1, true) ~= nil,
     "vim.pack.add が Neovim 0.12+ でのみ利用可能であることが記載されている")
+  -- vim-plug でインストール後に :PlugInstall の実行と再起動が必要と記載されているか確認する
+  assert_true(content:find(":PlugInstall", 1, true) ~= nil,
+    "vim-plug で :PlugInstall の実行が案内されている")
+  assert_true(content:find(":PlugInstall` and restart Neovim.", 1, true) ~= nil,
+    "vim-plug で :PlugInstall 後の再起動が案内されている")
 
   -- Vim ヘルプのコードブロックが列0開始の ": >" で開き、行頭 < で閉じられているか確認する
   local doc_lines = vim.fn.readfile(doc_path)
@@ -7493,10 +7505,10 @@ suite("doc/bufctl.txt", function()
   local close_count = 0
   local in_block = false
   local blocks_well_formed = true
-  -- ヘルプの開始行は説明文が列0から始まり ": >" で終わる行に限定する
-  -- （インデントされたコード行末尾の > を開始行と誤検知しないため）
+  -- ヘルプの開始行は列0から始まる説明文 (英字始まり) が ": >" で終わる行に限定する
+  -- （インデントされたコード行や記号始まりの行末尾の > を開始行と誤検知しないため）
   local function is_open_line(line)
-    return line:match("^%S.*: >$") ~= nil
+    return line:match("^%a[%w%s%(%)%+%.,%-]*: >$") ~= nil
   end
   for i, line in ipairs(doc_lines) do
     if in_block then

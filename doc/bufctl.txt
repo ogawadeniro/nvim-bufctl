@@ -52,6 +52,7 @@ packer.nvim: >
 vim-plug: >
     Plug 'ogawadeniro/nvim-bufctl'
 <
+After adding the line, run `:PlugInstall` and restart Neovim.
 
 vim.pack.add (Neovim 0.12+ built-in): >
     vim.pack.add({ 'https://github.com/ogawadeniro/nvim-bufctl' })
@@ -85,10 +86,10 @@ An explicit setup call is required: >
         style     = 'minimal',
         relative  = 'editor',
         position  = 'bottom-left', -- 'top-left', 'top-right', 'bottom-left', or 'bottom-right'.
-        anchor    = false, -- Override the position's anchor.
+        anchor    = false, -- Override anchor ('NW'/'NE'/'SW'/'SE'); other values keep position.
         max_width = 80, -- Max display width in cells; longer rows end with '…'.
-        row       = false, -- Override the window row.
-        col       = false, -- Override the window column.
+        row       = false, -- Override row with a number; false uses position.
+        col       = false, -- Override column with a number; false uses position.
       },
       highlights = {
         current  = { underline = true }, -- Underline the current buffer name.
