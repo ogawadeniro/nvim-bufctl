@@ -103,6 +103,12 @@ The window width matches the widest rendered row (no extra padding).
 The corner coordinates of `position` assume `relative = 'editor'`. If you change
 `relative`, adjust `anchor`, `row`, and `col` to match the new positioning context.
 
+The preview panel (`P`) opens on the opposite side of the picker, touching its
+outer border with no gap, and fills the remaining width and the available height
+(excluding the tabline, statusline, and command line). It keeps the full
+available height even when the buffer has fewer lines, and updates its placement
+as the selection moves or when the picker is reopened.
+
 `anchor`, `row`, and `col` override the values derived from `position`: `anchor` is
 used only when it is one of `'NW'`, `'NE'`, `'SW'`, or `'SE'` (any other value,
 including `false`, keeps the anchor from `position`). Numeric `row` / `col` override

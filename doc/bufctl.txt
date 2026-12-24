@@ -148,7 +148,13 @@ return to the picker.
 
 The preview (default `P`) opens a non-focusable floating window next to the
 picker showing the contents of the selected buffer, and updates as the
-selection moves. Press `P` again to close it. The preview closes together
+selection moves. The preview is placed on the opposite side of the picker
+(right when the picker is on the left, left when the picker is on the right)
+and fills the remaining width as well as the full available height, excluding
+the tabline, statusline, and command line. The picker and the preview fit
+flush with no margin between them, and their borders never overlap. Even when
+the buffer has fewer lines than the available height, the preview window
+keeps the full size. Press `P` again to close it. The preview closes together
 with the picker.
 
 ==============================================================================
