@@ -493,14 +493,19 @@ suite("devicons と位置情報", function()
   if item_before then
     assert_eq(item_before.icon_hl, nil, "devicons 不在時は icon_hl が nil")
     assert_eq(item_before.icon, "", "devicons 不在時は file アイコンを前後スペースなしで使う")
-    assert_eq(item_before.icon_start, 0, "アイコンは行の先頭 (icon_start=0) から始まる")
-    assert_eq(item_before.text:sub(1, #item_before.icon), item_before.icon,
-      "先頭スペースなしで行がアイコンから直接始まる")
-    assert_eq(item_before.text, " mock_file.lua", "フォールバック行はアイコン + 空白 + 名前になる")
-    assert_eq(item_before.name_start, #item_before.icon + 1,
-      "name_start がアイコン + 空白の次を指す")
-    assert_eq(vim.fn.strdisplaywidth(item_before.text:sub(1, item_before.icon_start)), 0,
-      "フォールバック行のアイコン開始列が0セル")
+    assert_eq(item_before.icon_start, 1, "アイコンは左パディング1スペースの次から始まる")
+    assert_eq(item_before.text:sub(1, item_before.icon_start), " ",
+      "左パディングとして半角スペースが1つ入る")
+    assert_eq(item_before.text:sub(item_before.icon_start + 1, item_before.icon_end), item_before.icon,
+      "左パディングの直後にアイコンが続く")
+    assert_eq(item_before.text, "  mock_file.lua ",
+      "フォールバック行は左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(item_before.name_start, #item_before.icon + 2,
+      "name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(item_before.text:sub(item_before.name_end + 1), " ",
+      "name_end の直後は右パディングのスペースのみ")
+    assert_eq(vim.fn.strdisplaywidth(item_before.text:sub(1, item_before.icon_start)), 1,
+      "フォールバック行のアイコン開始列が1セル")
   end
 
   -- 後から devicons がロードされた状況を模擬する
@@ -514,14 +519,16 @@ suite("devicons と位置情報", function()
   if mock_item then
     assert_eq(mock_item.icon, "X", "後からロードした devicons のアイコンが採用される")
     assert_eq(mock_item.icon_hl, "DevIconMock", "devicons のハイライトが設定される")
-    assert_eq(mock_item.text, "X mock_file.lua", "未カレント行はアイコン + 空白 + 名前になる")
-    assert_eq(mock_item.icon_start, 0, "未カレント行の icon_start が 0 を指す")
-    assert_eq(mock_item.icon_end, 1, "icon_end がファイルタイプアイコンの末尾を指す")
-    assert_eq(mock_item.name_start, 2, "name_start が icon + 空白の次を指す")
-    assert_eq(mock_item.name_end, 2 + #"mock_file.lua", "name_end が名前の末尾を指す")
-    assert_eq(mock_item.text:sub(mock_item.name_end + 1), "", "name_end の直後に余計な suffix がない")
-    assert_eq(vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.icon_start)), 0,
-      "未カレント行のアイコン開始列が0セル")
+    assert_eq(mock_item.text, " X mock_file.lua ",
+      "未カレント行は左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(mock_item.icon_start, 1, "未カレント行の icon_start が 1 を指す")
+    assert_eq(mock_item.icon_end, 2, "icon_end がファイルタイプアイコンの末尾を指す")
+    assert_eq(mock_item.name_start, 3, "name_start が左パディング + icon + 空白の次を指す")
+    assert_eq(mock_item.name_end, 3 + #"mock_file.lua", "name_end が名前の末尾を指す")
+    assert_eq(mock_item.text:sub(mock_item.name_end + 1), " ",
+      "name_end の直後は右パディングのスペースのみ")
+    assert_eq(vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.icon_start)), 1,
+      "未カレント行のアイコン開始列が1セル")
 
     -- Picker:_render が位置情報どおりの extmark を設定するか確認
     local picker = Picker.new()
@@ -545,11 +552,15 @@ suite("devicons と位置情報", function()
     if name_mark then
       assert_eq(name_mark[1], mock_item.name_start, "ファイル名 extmark の開始位置が name_start と一致する")
       assert_eq(name_mark[2], mock_item.name_end, "ファイル名 extmark の終了位置が name_end と一致する")
+      assert_true(name_mark[1] > 0, "名前 extmark に左パディングが含まれない")
     end
     if icon_mark then
       assert_eq(icon_mark[1], mock_item.icon_start, "アイコン extmark の開始位置が icon_start と一致する")
-      assert_eq(icon_mark[2], mock_item.name_start - 1, "アイコン extmark の終了位置が icon の末尾と一致する")
+      assert_eq(icon_mark[2], mock_item.icon_end, "アイコン extmark の終了位置が icon_end と一致する")
       assert_eq(icon_mark[2], mock_item.icon_start + #mock_item.icon, "アイコン extmark がアイコンのみを覆う")
+      assert_true(icon_mark[1] > 0, "アイコン extmark に左パディングが含まれない")
+      assert_eq(#mock_item.text, mock_item.name_end + 1,
+        "右パディングのスペースは extmark 範囲の外にある")
     end
     vim.api.nvim_buf_delete(picker.bufnr, { force = true })
   end
@@ -570,11 +581,11 @@ suite("devicons と位置情報", function()
   assert_true(modified_item ~= nil, "変更ありバッファの item が収集される")
   if modified_item then
     assert_true(modified_item.is_modified, "変更ありバッファは is_modified が true")
-    assert_eq(modified_item.text, "X modified_file.lua",
+    assert_eq(modified_item.text, " X modified_file.lua ",
       "変更ありバッファの text は未編集行と同じ形式になる (modified アイコンなし)")
-    assert_eq(modified_item.text:sub(1, modified_item.icon_start), "",
-      "アイコンの前に先頭スペースがない")
-    assert_eq(modified_item.icon_start, 0, "icon_start が行頭 (0) を指す")
+    assert_eq(modified_item.text:sub(1, modified_item.icon_start), " ",
+      "アイコンの前に左パディングのスペースが1つ入る")
+    assert_eq(modified_item.icon_start, 1, "icon_start が左パディングの次 (1) を指す")
     assert_eq(modified_item.icon_end, modified_item.icon_start + #"X",
       "icon_end がファイル種別アイコンの末尾を指す")
     assert_eq(modified_item.text:sub(modified_item.icon_end + 1, modified_item.name_start), " ",
@@ -583,18 +594,20 @@ suite("devicons と位置情報", function()
       "name_start がアイコン + 空白の次を指す")
     assert_eq(modified_item.text:sub(modified_item.name_start + 1, modified_item.name_end), "modified_file.lua",
       "name_start〜name_end がバッファ名と一致する")
-    assert_eq(modified_item.text:sub(modified_item.name_end + 1), "",
-      "name_end の直後に余計な suffix がない")
-    assert_eq(vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.icon_start)), 0,
-      "変更ありバッファ行のアイコン開始列が0セル")
+    assert_eq(modified_item.text:sub(modified_item.name_end + 1), " ",
+      "name_end の直後は右パディングのスペースのみ")
+    assert_eq(#modified_item.text, modified_item.name_end + 1,
+      "右パディングのスペース1つ分だけ名前の後ろがある")
+    assert_eq(vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.icon_start)), 1,
+      "変更ありバッファ行のアイコン開始列が1セル")
     if mock_item then
       local mock_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
-      assert_eq(mock_col, 2,
-        "未カレント行の名前の直前までがアイコン + 空白分の2セル")
+      assert_eq(mock_col, 3,
+        "未カレント行の名前の直前までが左パディング + アイコン + 空白分の3セル")
     end
     local modified_col = vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.name_start))
-    assert_eq(modified_col, 2,
-      "変更ありバッファ行の名前の直前までがアイコン + 空白分の2セル")
+    assert_eq(modified_col, 3,
+      "変更ありバッファ行の名前の直前までが左パディング + アイコン + 空白分の3セル")
 
     -- devicon の extmark がファイル種別アイコンのみを覆い先頭スペースやバッファ名を含まないことを確認
     local mod_picker = Picker.new()
@@ -621,6 +634,9 @@ suite("devicons と位置情報", function()
         "アイコン extmark の終了位置がアイコンとバッファ名の間のスペース手前まで")
       assert_eq(modified_item.text:sub(mod_icon_mark[2] + 1, modified_item.name_end), " modified_file.lua",
         "アイコン extmark が区切りスペースやバッファ名を含まない")
+      assert_true(mod_icon_mark[1] > 0, "アイコン extmark に左パディングが含まれない")
+      assert_eq(mod_icon_mark[2], modified_item.icon_end,
+        "末尾パディングはアイコン extmark の範囲外")
     end
     vim.api.nvim_buf_delete(mod_picker.bufnr, { force = true })
   end
@@ -639,15 +655,18 @@ suite("devicons と位置情報", function()
   end
   assert_true(term_item ~= nil, "端末バッファの item が収集される")
   if term_item then
-    assert_eq(term_item.text, " zsh", "端末行の text が アイコン + 空白 + 名前になる")
-    assert_eq(term_item.icon_start, 0, "端末行の icon_start が 0 を指す")
-    assert_eq(term_item.name_start, #term_item.icon + 1,
-      "端末行の name_start がアイコン + 空白の次を指す")
+    assert_eq(term_item.text, "  zsh ",
+      "端末行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(term_item.icon_start, 1, "端末行の icon_start が 1 を指す")
+    assert_eq(term_item.name_start, #term_item.icon + 2,
+      "端末行の name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(term_item.text:sub(term_item.name_end + 1), " ",
+      "端末行の name_end の直後は右パディングのスペースのみ")
     -- 名前の直前まで (区切りスペースを含む) の表示幅で比較し、他行と揃っているか確認する
     local term_col = vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.name_start))
-    assert_eq(term_col, 2, "端末行の名前の直前までが 2 セル")
-    assert_eq(vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.icon_start)), 0,
-      "端末行のアイコン開始列が0セル")
+    assert_eq(term_col, 3, "端末行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.icon_start)), 1,
+      "端末行のアイコン開始列が1セル")
     if mock_item then
       local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
       assert_eq(term_col, file_col, "端末行と devicons 行の名前開始位置が揃う")
@@ -672,15 +691,18 @@ suite("devicons と位置情報", function()
   assert_true(noname_item ~= nil, "No Name バッファの item が収集される")
   if noname_item then
     assert_eq(noname_item.icon, "󰉋", "No Name 行は dir アイコンを前後スペースなしで使う")
-    assert_eq(noname_item.text, "󰉋 No Name", "No Name 行の text が アイコン + 空白 + 名前になる")
+    assert_eq(noname_item.text, " 󰉋 No Name ",
+      "No Name 行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
     assert_true(noname_item.is_nofile, "No Name 行は is_nofile が true")
-    assert_eq(noname_item.icon_start, 0, "No Name 行の icon_start が 0 を指す")
-    assert_eq(noname_item.name_start, #noname_item.icon + 1,
-      "No Name 行の name_start がアイコン + 空白の次を指す")
+    assert_eq(noname_item.icon_start, 1, "No Name 行の icon_start が 1 を指す")
+    assert_eq(noname_item.name_start, #noname_item.icon + 2,
+      "No Name 行の name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(noname_item.text:sub(noname_item.name_end + 1), " ",
+      "No Name 行の name_end の直後は右パディングのスペースのみ")
     local noname_col = vim.fn.strdisplaywidth(noname_item.text:sub(1, noname_item.name_start))
-    assert_eq(noname_col, 2, "No Name 行の名前の直前までが 2 セル")
-    assert_eq(vim.fn.strdisplaywidth(noname_item.text:sub(1, noname_item.icon_start)), 0,
-      "No Name 行のアイコン開始列が0セル")
+    assert_eq(noname_col, 3, "No Name 行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(noname_item.text:sub(1, noname_item.icon_start)), 1,
+      "No Name 行のアイコン開始列が1セル")
     if mock_item then
       local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
       assert_eq(noname_col, file_col, "No Name 行と devicons 行の名前開始位置が揃う")
@@ -749,32 +771,36 @@ suite("行レイアウトとカスタムアイコン", function()
   assert_true(other_item ~= nil, "非カレントバッファの item が収集される")
   if current_item then
     assert_true(current_item.is_current, "カレントバッファは is_current が true")
-    assert_eq(current_item.text, "X current_file.lua",
-      "カレント未編集行の text が アイコン + 空白 + 名前になる (先頭アイコンなし)")
-    assert_eq(current_item.icon_start, 0, "カレント行の icon_start が 0 を指す")
+    assert_eq(current_item.text, " X current_file.lua ",
+      "カレント未編集行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(current_item.icon_start, 1, "カレント行の icon_start が 1 を指す")
     assert_eq(current_item.icon_end, current_item.icon_start + #"X", "icon_end がアイコンの末尾を指す")
-    assert_eq(current_item.name_start, 2, "カレント行の name_start がアイコン 1 + 空白 1 の次を指す")
-    assert_eq(current_item.text:sub(current_item.name_end + 1), "", "カレント行の name_end の直後に余計な suffix がない")
+    assert_eq(current_item.name_start, 3,
+      "カレント行の name_start が左パディング 1 + アイコン 1 + 空白 1 の次を指す")
+    assert_eq(current_item.text:sub(current_item.name_end + 1), " ",
+      "カレント行の name_end の直後は右パディングのスペースのみ")
     local current_col = vim.fn.strdisplaywidth(current_item.text:sub(1, current_item.name_start))
-    assert_eq(current_col, 2, "カレント行の名前の直前までが 2 セル")
-    assert_eq(vim.fn.strdisplaywidth(current_item.text:sub(1, current_item.icon_start)), 0,
-      "カレント行のアイコン開始列が0セル")
+    assert_eq(current_col, 3, "カレント行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(current_item.text:sub(1, current_item.icon_start)), 1,
+      "カレント行のアイコン開始列が1セル")
     if other_item then
-      assert_eq(other_item.text, "X other_file.lua",
-        "未カレント未編集行はアイコン + 空白 + 名前になる")
+      assert_eq(other_item.text, " X other_file.lua ",
+        "未カレント未編集行は 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
       assert_eq(other_item.text, current_item.text:gsub("current_file", "other_file"),
         "カレント/未カレントで表示レイアウトが同一になる")
-      assert_eq(other_item.icon_start, 0, "非カレント行の icon_start が 0 を指す")
+      assert_eq(other_item.icon_start, 1, "非カレント行の icon_start が 1 を指す")
       assert_eq(other_item.icon_end, other_item.icon_start + #"X", "icon_end がアイコンの末尾を指す")
-      assert_eq(other_item.name_start, 2, "非カレント行の name_start が アイコン 1 + 空白 1 の次を指す")
-      assert_eq(other_item.text:sub(other_item.name_end + 1), "", "非カレント行の name_end の直後に余計な suffix がない")
+      assert_eq(other_item.name_start, 3,
+        "非カレント行の name_start が左パディング 1 + アイコン 1 + 空白 1 の次を指す")
+      assert_eq(other_item.text:sub(other_item.name_end + 1), " ",
+        "非カレント行の name_end の直後は右パディングのスペースのみ")
       local other_col = vim.fn.strdisplaywidth(other_item.text:sub(1, other_item.name_start))
-      assert_eq(other_col, 2, "非カレント行の名前の直前までが 2 セル")
+      assert_eq(other_col, 3, "非カレント行の名前の直前までが 3 セル")
       assert_eq(current_col, other_col, "カレント行と非カレント行の名前開始位置が揃う")
-      assert_eq(vim.fn.strdisplaywidth(other_item.text:sub(1, other_item.icon_start)), 0,
-        "非カレント行のアイコン開始列が0セル")
-      assert_eq(other_item.text:sub(1, other_item.icon_start), "",
-        "非カレント未編集行のアイコン前にスペースがない")
+      assert_eq(vim.fn.strdisplaywidth(other_item.text:sub(1, other_item.icon_start)), 1,
+        "非カレント行のアイコン開始列が1セル")
+      assert_eq(other_item.text:sub(1, other_item.icon_start), " ",
+        "非カレント未編集行のアイコン前に左パディングのスペースが1つ入る")
     end
   end
 
@@ -784,12 +810,12 @@ suite("行レイアウトとカスタムアイコン", function()
   assert_true(other_modified ~= nil, "未カレントかつ変更ありバッファの item が収集される")
   if other_modified then
     assert_true(other_modified.is_modified, "未カレントかつ変更ありの状態が反映される")
-    assert_eq(other_modified.text, "X other_file.lua",
+    assert_eq(other_modified.text, " X other_file.lua ",
       "未カレント編集済み行は modified アイコンを出さず未カレント未編集行と同じ text になる")
-    assert_eq(other_modified.text:sub(1, other_modified.icon_start), "",
-      "未カレント編集済み行のアイコン前にスペースがない")
-    assert_eq(other_modified.icon_start, 0,
-      "未カレント編集済み行の icon_start が 0 を指す")
+    assert_eq(other_modified.text:sub(1, other_modified.icon_start), " ",
+      "未カレント編集済み行のアイコン前に左パディングのスペースが1つ入る")
+    assert_eq(other_modified.icon_start, 1,
+      "未カレント編集済み行の icon_start が 1 を指す")
     assert_eq(other_modified.icon_end, other_modified.icon_start + #"X",
       "icon_end がファイル種別アイコンの末尾を指す")
     assert_eq(other_modified.text:sub(other_modified.icon_end + 1, other_modified.name_start), " ",
@@ -798,13 +824,13 @@ suite("行レイアウトとカスタムアイコン", function()
       "name_start がアイコン + 空白の次を指す")
     assert_eq(other_modified.text:sub(other_modified.name_start + 1, other_modified.name_end),
       "other_file.lua", "name_start〜name_end がバッファ名と一致する")
-    assert_eq(other_modified.text:sub(other_modified.name_end + 1), "",
-      "未カレント編集済み行の name_end の直後に余計な suffix がない")
+    assert_eq(other_modified.text:sub(other_modified.name_end + 1), " ",
+      "未カレント編集済み行の name_end の直後は右パディングのスペースのみ")
     local other_modified_col = vim.fn.strdisplaywidth(
       other_modified.text:sub(1, other_modified.name_start))
-    assert_eq(other_modified_col, 2, "未カレント編集済み行の名前の直前までが 2 セル")
-    assert_eq(vim.fn.strdisplaywidth(other_modified.text:sub(1, other_modified.icon_start)), 0,
-      "未カレント編集済み行のアイコン開始列が0セル")
+    assert_eq(other_modified_col, 3, "未カレント編集済み行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(other_modified.text:sub(1, other_modified.icon_start)), 1,
+      "未カレント編集済み行のアイコン開始列が1セル")
   end
 
   -- カレントかつ変更あり: 表示テキストはカレント未編集行と同じで位置も変わらない
@@ -813,14 +839,14 @@ suite("行レイアウトとカスタムアイコン", function()
   assert_true(current_modified ~= nil, "カレントかつ変更ありバッファの item が収集される")
   if current_modified then
     assert_true(current_modified.is_current and current_modified.is_modified, "カレントかつ変更ありの状態が反映される")
-    assert_eq(current_modified.text, "X current_file.lua",
+    assert_eq(current_modified.text, " X current_file.lua ",
       "カレント編集済み行は modified アイコンを出さずカレント未編集行と同じ text になる")
-    assert_eq(current_modified.text:sub(1, #"X"), "X",
-      "カレント編集済み行の1文字目はファイル種別アイコンになる")
-    assert_eq(current_modified.text:sub(#"X" + 1, #"X" + 1), " ",
+    assert_eq(current_modified.text:sub(2, 2), "X",
+      "カレント編集済み行の左パディング直後はファイル種別アイコンになる")
+    assert_eq(current_modified.text:sub(3, 3), " ",
       "カレント編集済み行のアイコン直後は区切りスペースになる")
-    assert_eq(current_modified.icon_start, 0,
-      "カレント編集済み行の icon_start が 0 を指す")
+    assert_eq(current_modified.icon_start, 1,
+      "カレント編集済み行の icon_start が 1 を指す")
     assert_eq(current_modified.icon_end, current_modified.icon_start + #"X",
       "icon_end がファイル種別アイコンの末尾を指す")
     assert_eq(current_modified.text:sub(current_modified.icon_end + 1, current_modified.name_start), " ",
@@ -829,26 +855,26 @@ suite("行レイアウトとカスタムアイコン", function()
       "name_start がアイコン + 空白の次を指す")
     assert_eq(current_modified.text:sub(current_modified.name_start + 1, current_modified.name_end),
       "current_file.lua", "name_start〜name_end がバッファ名と一致する")
-    assert_eq(current_modified.text:sub(current_modified.name_end + 1), "",
-      "カレント編集済み行の name_end の直後に余計な suffix がない")
+    assert_eq(current_modified.text:sub(current_modified.name_end + 1), " ",
+      "カレント編集済み行の name_end の直後は右パディングのスペースのみ")
     local current_modified_col = vim.fn.strdisplaywidth(
       current_modified.text:sub(1, current_modified.name_start))
-    assert_eq(current_modified_col, 2, "カレント編集済み行の名前の直前までが 2 セル")
+    assert_eq(current_modified_col, 3, "カレント編集済み行の名前の直前までが 3 セル")
     assert_eq(vim.fn.strdisplaywidth(
-      current_modified.text:sub(1, current_modified.icon_start)), 0,
-      "カレント編集済み行のアイコン開始列が0セル")
+      current_modified.text:sub(1, current_modified.icon_start)), 1,
+      "カレント編集済み行のアイコン開始列が1セル")
   end
 
   -- 全組み合わせでファイルタイプアイコンの開始列が揃う
   if current_item and other_item and other_modified and current_modified then
-    local expected_icon_col = 0
+    local expected_icon_col = 1
     for _, item in ipairs({ current_item, other_item, other_modified, current_modified }) do
       assert_eq(vim.fn.strdisplaywidth(item.text:sub(1, item.icon_start)), expected_icon_col,
-        "カレント/編集済みの全組み合わせでファイルタイプアイコン列が0セルに揃う")
+        "カレント/編集済みの全組み合わせでファイルタイプアイコン列が1セルに揃う")
     end
     for _, item in ipairs({ current_item, other_item, other_modified, current_modified }) do
-      assert_eq(vim.fn.strdisplaywidth(item.text:sub(1, item.name_start)), 2,
-        "カレント/編集済みの全組み合わせでバッファ名開始列が2セルに揃う")
+      assert_eq(vim.fn.strdisplaywidth(item.text:sub(1, item.name_start)), 3,
+        "カレント/編集済みの全組み合わせでバッファ名開始列が3セルに揃う")
     end
   end
 
@@ -865,23 +891,24 @@ suite("行レイアウトとカスタムアイコン", function()
   assert_true(custom_item ~= nil, "カスタムアイコンの No Name バッファが収集される")
   if custom_item then
     assert_eq(custom_item.icon, "D", "dir アイコンを前後スペースなしでそのまま使う")
-    assert_eq(custom_item.text, "D No Name",
-      "カスタム current/modified アイコンを使わず dir アイコン + 空白 + 名前になる")
+    assert_eq(custom_item.text, " D No Name ",
+      "カスタム current/modified アイコンを使わず左パディング + dir アイコン + 空白 + 名前 + 右パディングになる")
     assert_true(custom_item.text:find("C", 1, true) == nil,
       "カスタム current アイコンを設定しても表示行に current アイコンは入らない")
     assert_true(custom_item.text:find("M", 1, true) == nil,
       "カスタム modified アイコンを設定しても表示行に modified アイコンは入らない")
-    assert_eq(custom_item.icon_start, 0, "カスタム行の icon_start が 0 を指す")
-    assert_eq(custom_item.icon_end, 1, "カスタム行の icon_end がファイル種別アイコンの末尾を指す")
-    assert_eq(custom_item.name_start, 2, "カスタム行の name_start がアイコン + 空白の次を指す")
+    assert_eq(custom_item.icon_start, 1, "カスタム行の icon_start が 1 を指す")
+    assert_eq(custom_item.icon_end, 2, "カスタム行の icon_end がファイル種別アイコンの末尾を指す")
+    assert_eq(custom_item.name_start, 3,
+      "カスタム行の name_start が左パディング + アイコン + 空白の次を指す")
     assert_eq(custom_item.text:sub(custom_item.name_start + 1, custom_item.name_end), "No Name",
       "カスタム行の name_start〜name_end がバッファ名と一致する")
-    assert_eq(custom_item.text:sub(custom_item.name_end + 1), "",
-      "カスタム行の name_end の直後に余計な suffix がない")
+    assert_eq(custom_item.text:sub(custom_item.name_end + 1), " ",
+      "カスタム行の name_end の直後は右パディングのスペースのみ")
     local custom_col = vim.fn.strdisplaywidth(custom_item.text:sub(1, custom_item.name_start))
-    assert_eq(custom_col, 2, "カスタム行の名前の直前までが 2 セル")
-    assert_eq(vim.fn.strdisplaywidth(custom_item.text:sub(1, custom_item.icon_start)), 0,
-      "カスタム行のアイコン開始列が0セル")
+    assert_eq(custom_col, 3, "カスタム行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(custom_item.text:sub(1, custom_item.icon_start)), 1,
+      "カスタム行のアイコン開始列が1セル")
   end
 
   local custom_term_buf = vim.api.nvim_create_buf(true, false)
@@ -891,18 +918,19 @@ suite("行レイアウトとカスタムアイコン", function()
   assert_true(custom_term_item ~= nil, "カスタムアイコンの端末バッファが収集される")
   if custom_term_item then
     assert_eq(custom_term_item.icon, "T", "term アイコンを前後スペースなしでそのまま使う")
-    assert_eq(custom_term_item.text, "T sh",
-      "未カレントのカスタム端末行は term アイコン + 空白 + 名前になる")
+    assert_eq(custom_term_item.text, " T sh ",
+      "未カレントのカスタム端末行は 左パディング + term アイコン + 空白 + 名前 + 右パディングになる")
     assert_true(custom_term_item.text:find("C", 1, true) == nil,
       "未カレント端末行にも current アイコンが入らない")
     assert_true(custom_term_item.text:find("M", 1, true) == nil,
       "未カレント端末行にも modified アイコンが入らない")
-    assert_eq(custom_term_item.icon_start, 0, "カスタム端末行の icon_start が 0 を指す")
-    assert_eq(custom_term_item.name_start, 2, "カスタム端末行の name_start がアイコン + 空白の次を指す")
-    assert_eq(custom_term_item.text:sub(custom_term_item.name_end + 1), "",
-      "カスタム端末行の name_end の直後に余計な suffix がない")
+    assert_eq(custom_term_item.icon_start, 1, "カスタム端末行の icon_start が 1 を指す")
+    assert_eq(custom_term_item.name_start, 3,
+      "カスタム端末行の name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(custom_term_item.text:sub(custom_term_item.name_end + 1), " ",
+      "カスタム端末行の name_end の直後は右パディングのスペースのみ")
     local custom_term_col = vim.fn.strdisplaywidth(custom_term_item.text:sub(1, custom_term_item.name_start))
-    assert_eq(custom_term_col, 2, "カスタム端末行の名前の直前までが 2 セル")
+    assert_eq(custom_term_col, 3, "カスタム端末行の名前の直前までが 3 セル")
   end
 
   -- 後始末: 設定・バッファ・キャッシュを元に戻す
@@ -986,8 +1014,6 @@ suite("名前ハイライトグループの定義", function()
       modified = { bold = true },
       term = { fg = '#112233' },
       nofile = { fg = '#445566' },
-      -- indicator を渡しても互換性のためエラーにならない
-      indicator = { fg = '#89b4fa', bold = true },
     },
   })
   picker:_apply_highlights()
@@ -1025,11 +1051,11 @@ suite("バッファ名のハイライト", function()
 
   local orig_win = vim.api.nvim_get_current_win()
 
-  -- 表示行と位置情報を持つ item を作る (先頭スペースなしでアイコンから始まる)
+  -- 表示行と位置情報を持つ item を作る (左右に半角スペース1つのパディング付き)
   local function make_item(name, icon, icon_hl, opts)
     opts = opts or {}
-    local text = icon .. " " .. name
-    local icon_start = 0
+    local text = " " .. icon .. " " .. name .. " "
+    local icon_start = 1
     local icon_end = icon_start + #icon
     local name_start = icon_end + 1
     return {
@@ -1166,6 +1192,8 @@ suite("バッファ名のハイライト", function()
         "行 " .. index .. " のアイコン extmark 開始位置が icon_start と一致する")
       assert_eq(icon_mark.end_col, item.icon_end,
         "行 " .. index .. " のアイコン extmark 終了位置が icon_end と一致する")
+      assert_eq(icon_mark.start_col, 1,
+        "行 " .. index .. " のアイコン extmark に左パディングが含まれない")
     end
     -- アイコン部分に名前用の extmark が付かないこと
     local other_icon_marks = 0
@@ -1175,6 +1203,28 @@ suite("バッファ名のハイライト", function()
       end
     end
     assert_eq(other_icon_marks, 0, "行 " .. index .. " のアイコンに名前用 extmark が付かない")
+  end
+
+  -- 先頭パディングと末尾パディングの位置にハイライト extmark が付かないこと
+  for index = 1, #items do
+    local item = items[index]
+    local row = index - 1
+    assert_eq(vim.api.nvim_buf_get_lines(picker.bufnr, row, row + 1, false)[1]:sub(1, 1), " ",
+      "行 " .. index .. " の先頭は左パディングのスペース")
+    assert_eq(vim.api.nvim_buf_get_lines(picker.bufnr, row, row + 1, false)[1]:sub(-1), " ",
+      "行 " .. index .. " の末尾は右パディングのスペース")
+    local padded = 0
+    for _, m in ipairs(marks_by_row[row] or {}) do
+      -- 先頭パディング (col 0) を含む extmark
+      if m.start_col < 1 then
+        padded = padded + 1
+      end
+      -- 末尾パディング (最終バイト) を含む extmark
+      if m.end_col > #item.text - 1 then
+        padded = padded + 1
+      end
+    end
+    assert_eq(padded, 0, "行 " .. index .. " の左右パディングにハイライトが付かない")
   end
 
   -- truncate 時も名前ハイライトが壊れず省略記号を含まない
@@ -1194,11 +1244,13 @@ suite("バッファ名のハイライト", function()
   end
   assert_true(trunc_name_mark ~= nil, "truncate 時も変更ありの名前ハイライトが付く")
   if trunc_name_mark then
-    assert_true(trunc_name_mark[1] >= 0 and trunc_name_mark[1] <= #line,
-      "truncate 時の名前 extmark 開始位置が行内に収まる")
+    assert_true(trunc_name_mark[1] >= 2 and trunc_name_mark[1] <= #line,
+      "truncate 時の名前 extmark 開始位置が行内に収まり左パディングを含まない")
     assert_true(trunc_name_mark[2] <= #line - 3,
       "truncate 時の名前 extmark 終了位置が省略記号を含まない")
   end
+  assert_eq(line:sub(1, 1), " ", "truncate 時も左パディングのスペースが残る")
+  assert_eq(line:sub(-3), "…", "truncate 時は省略記号が行末に来る (右パディングは省略される)")
 
   -- 後始末: 設定・ウィンドウ・バッファを元に戻す
   if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
