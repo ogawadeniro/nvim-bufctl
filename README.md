@@ -92,9 +92,11 @@ require('bufctl').setup({
 })
 ```
 
-`position` places the picker flush against one of the four screen corners without
-any margin: `'top-left'`, `'top-right'`, `'bottom-left'` (default), or `'bottom-right'`.
-An invalid value falls back to `'bottom-left'`. The window width matches the widest
+`position` places the picker against one of the four screen corners: `'top-left'`,
+`'top-right'`, `'bottom-left'` (default), or `'bottom-right'`. An invalid value falls
+back to `'bottom-left'`. When the tabline or statusline is visible, the picker keeps a
+margin of its height so it does not overlap them; when they are hidden, the picker sits
+flush against the screen edge without margin. The window width matches the widest
 rendered row (no extra padding).
 
 The corner coordinates of `position` assume `relative = 'editor'`. If you change
