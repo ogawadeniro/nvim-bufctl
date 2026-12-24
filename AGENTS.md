@@ -40,7 +40,7 @@ No other external deps. Confirmation uses `vim.fn.input` (built-in).
 
 ## State
 
-Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`.
+Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` while the picker is open and restored on close.
 
 ## Language
 
