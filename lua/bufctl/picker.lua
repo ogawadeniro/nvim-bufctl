@@ -980,15 +980,16 @@ function Picker:_help_lines()
         and table.concat(keymaps.close, ' / ')
         or tostring(keymaps.close)
     local entries = {
-        { key = keymaps.select, desc = '選択バッファに切り替え' },
-        { key = keymaps.split, desc = '水平分割で開く' },
-        { key = keymaps.vsplit, desc = '垂直分割で開く' },
-        { key = keymaps.tab, desc = '新しいタブで開く' },
-        { key = keymaps.delete, desc = 'バッファを削除' },
-        { key = keymaps.preview, desc = 'バッファをプレビュー表示' },
-        { key = keymaps.preview_focus, desc = 'ピッカーとプレビューを行き来' },
-        { key = keymaps.help, desc = 'キーマップヘルプを表示' },
-        { key = close_keys, desc = 'ピッカーを閉じる' },
+        -- ヘルプウィンドウ内の説明は英語で表示する
+        { key = keymaps.select, desc = 'Switch to selected buffer' },
+        { key = keymaps.split, desc = 'Open in horizontal split' },
+        { key = keymaps.vsplit, desc = 'Open in vertical split' },
+        { key = keymaps.tab, desc = 'Open in new tab' },
+        { key = keymaps.delete, desc = 'Delete buffer' },
+        { key = keymaps.preview, desc = 'Preview selected buffer' },
+        { key = keymaps.preview_focus, desc = 'Toggle focus between picker and preview' },
+        { key = keymaps.help, desc = 'Show keymap help' },
+        { key = close_keys, desc = 'Close picker' },
     }
     -- キー列の表示幅を揃える
     local key_width = 0
