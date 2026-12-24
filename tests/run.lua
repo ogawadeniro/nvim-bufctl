@@ -2470,7 +2470,8 @@ suite("picker.lua (キーマップヘルプ)", function()
 
   -- ヘルプ内容に設定中のキーがすべて含まれるか確認する
   local function assert_help_content(bufnr, prefix)
-    local content = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
+    local help_lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local content = table.concat(help_lines, "\n")
     local cfg = config.get()
     local keys = {
       cfg.keymaps.select, cfg.keymaps.split, cfg.keymaps.vsplit,
@@ -2482,6 +2483,25 @@ suite("picker.lua (キーマップヘルプ)", function()
     end
     for _, lhs in ipairs(cfg.keymaps.close) do
       assert_true(content:find(lhs, 1, true) ~= nil, prefix .. "に close キー " .. lhs .. " が含まれる")
+    end
+    -- バッファ状態ごとの文字スタイル/色の説明が含まれる
+    local styles_idx = nil
+    for i, line in ipairs(help_lines) do
+      if line == "Buffer styles:" then
+        styles_idx = i
+      end
+    end
+    assert_true(styles_idx ~= nil, prefix .. "に Buffer styles: の見出しが含まれる")
+    if styles_idx then
+      assert_true(styles_idx > 1 and help_lines[styles_idx - 1] == "",
+        prefix .. "の Buffer styles: の直前に空行が1行入る")
+    end
+    for _, keyword in ipairs({
+      "Current buffer", "Modified buffer", "Terminal buffer", "No name buffer",
+      "underlined", "yellow", "green", "muted/disabled color",
+    }) do
+      assert_true(content:find(keyword, 1, true) ~= nil,
+        prefix .. "にバッファスタイル説明 " .. keyword .. " が含まれる")
     end
   end
 
