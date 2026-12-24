@@ -22,11 +22,15 @@ end
 
 -- ヘルスチェック本体 (:checkhealth bufctl から呼ばれる)
 function M.check()
-    -- vim.health が無い環境でもエラーで落ちないようにする
-    if type(vim.health) ~= "table" then
+    -- vim.health が無い環境や API が欠けている環境でもエラーで落ちないようにする
+    local h = vim.health
+    if type(h) ~= "table"
+        or type(h.start) ~= "function"
+        or type(h.ok) ~= "function"
+        or type(h.info) ~= "function"
+        or type(h.error) ~= "function" then
         return
     end
-    local h = vim.health
     h.start("bufctl")
 
     -- Neovim バージョンが最低要件を満たすか確認する
