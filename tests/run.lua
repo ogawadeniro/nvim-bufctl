@@ -132,6 +132,14 @@ suite("bufinfo.lua", function()
     assert_eq(type(item.is_modified), "boolean", "各 item に is_modified が含まれる")
     assert_eq(type(item.is_term), "boolean", "各 item に is_term が含まれる")
     assert_eq(type(item.icon), "string", "各 item に icon が含まれる")
+    assert_eq(type(item.icon_start), "number", "各 item に icon_start が含まれる")
+    assert_eq(type(item.name_start), "number", "各 item に name_start が含まれる")
+    assert_eq(type(item.name_end), "number", "各 item に name_end が含まれる")
+    -- 位置情報が表示行のバイト位置として正しいか
+    assert_eq(item.text:sub(item.icon_start + 1, item.icon_start + #item.icon), item.icon,
+      "icon_start から icon の文字列が一致する")
+    assert_eq(item.text:sub(item.name_start + 1, item.name_end), item.name,
+      "name_start〜name_end が name と一致する")
 
     if item.bufnr == test_buf then
       found_test = true
