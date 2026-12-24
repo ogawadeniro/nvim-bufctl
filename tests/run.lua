@@ -589,12 +589,12 @@ suite("devicons と位置情報", function()
       "変更ありバッファ行のアイコン開始列が2セル")
     if mock_item then
       local mock_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
-      assert_eq(mock_col, vim.fn.strdisplaywidth("  X "),
-        "未カレント行の名前の直前までが先頭2スペース + アイコン + 空白分のセル")
+      assert_eq(mock_col, 4,
+        "未カレント行の名前の直前までが先頭2スペース + アイコン + 空白分の4セル")
     end
     local modified_col = vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.name_start))
-    assert_eq(modified_col, vim.fn.strdisplaywidth(" X "),
-      "変更ありバッファ行の名前の直前までが先頭2スロット + アイコン + 空白分のセル")
+    assert_eq(modified_col, 4,
+      "変更ありバッファ行の名前の直前までが先頭2スロット + アイコン + 空白分の4セル")
 
     -- devicon の extmark がファイル種別アイコンのみを覆い modified 部分を含まないことを確認
     local mod_picker = Picker.new()
@@ -892,7 +892,7 @@ suite("アイコンの余白付与", function()
     assert_eq(custom_term_item.text:sub(custom_term_item.name_end + 1), "",
       "カスタム端末行の name_end の直後に余計な suffix がない")
     local custom_term_col = vim.fn.strdisplaywidth(custom_term_item.text:sub(1, custom_term_item.name_start))
-    assert_eq(custom_term_col, vim.fn.strdisplaywidth("  T "), "カスタム端末行の名前の直前までが 4 セル")
+    assert_eq(custom_term_col, 4, "カスタム端末行の名前の直前までが 4 セル")
   end
 
   -- 後始末: 設定・バッファ・キャッシュを元に戻す
@@ -901,10 +901,104 @@ suite("アイコンの余白付与", function()
   vim.api.nvim_buf_delete(custom_buf, { force = true })
   vim.api.nvim_buf_delete(other_buf, { force = true })
   vim.api.nvim_buf_delete(current_buf, { force = true })
-  config.setup({ icons = { dir = "󰉋", term = "", file = "", current = "▶", modified = "" } })
+  config.setup({})
   package.loaded["nvim-web-devicons"] = orig_devicons
   package.loaded["bufctl.bufinfo"] = nil
   require("bufctl.bufinfo")
+end)
+
+----------------------------------------------------------------------
+-- ハイライトパターン (カスタムアイコン追従)
+----------------------------------------------------------------------
+suite("ハイライトパターン", function()
+  local config = require("bufctl.config")
+  local Picker = require("bufctl.picker")
+
+  -- パターン検証用の一時フロートウィンドウを開く
+  -- matchadd はカレントウィンドウに登録されるため、透過的にフォーカスする
+  local orig_win = vim.api.nvim_get_current_win()
+  local test_buf = vim.api.nvim_create_buf(false, true)
+  local test_win = vim.api.nvim_open_win(test_buf, true, {
+    relative = "editor",
+    row = 1,
+    col = 1,
+    width = 40,
+    height = 3,
+    style = "minimal",
+  })
+  local picker = Picker.new()
+  picker.winid = test_win
+  picker.bufnr = test_buf
+
+  -- 指定グループで登録された matchadd パターンを取得する
+  local function match_pattern(group)
+    for _, m in ipairs(vim.fn.getmatches(test_win)) do
+      if m.group == group then
+        return m.pattern
+      end
+    end
+    return nil
+  end
+
+  -- デフォルトアイコン: 設定値からパターンが作られ、固定2スロットの行にマッチする
+  config.setup({})
+  picker:_apply_highlights()
+  local current_pattern = match_pattern("BufCtlIndicator")
+  local modified_pattern = match_pattern("BufCtlModified")
+  assert_eq(current_pattern, "^\\V▶", "current のパターンがデフォルトアイコン由来になる")
+  assert_eq(modified_pattern, "\\V", "modified のパターンがデフォルトアイコン由来になる")
+  assert_eq(vim.fn.match("▶ X current.lua", current_pattern), 0,
+    "current パターンが先頭スロットの ▶ にマッチする")
+  assert_eq(vim.fn.match("  X other.lua", current_pattern), -1,
+    "current パターンが未カレント行の先頭スペースにマッチしない")
+  assert_eq(vim.fn.match(" X modified.lua", modified_pattern), 1,
+    "modified パターンが2列目の modified アイコンにマッチする")
+  assert_eq(vim.fn.match("  X other.lua", modified_pattern), -1,
+    "modified パターンが通常行にマッチしない")
+
+  -- カスタムアイコン: ハードコードではなく設定値に追従する
+  config.setup({ icons = { current = ">", modified = "M" } })
+  picker:_apply_highlights()
+  current_pattern = match_pattern("BufCtlIndicator")
+  modified_pattern = match_pattern("BufCtlModified")
+  assert_eq(current_pattern, "^\\V>", "current のパターンがカスタムアイコン由来になる")
+  assert_eq(modified_pattern, "\\VM", "modified のパターンがカスタムアイコン由来になる")
+  assert_eq(vim.fn.match(">MX current.lua", current_pattern), 0,
+    "カスタム current パターンが先頭スロットのアイコンにマッチする")
+  assert_eq(vim.fn.match(" M X modified.lua", modified_pattern), 1,
+    "カスタム modified パターンが2列目のアイコンにマッチする")
+  assert_eq(vim.fn.match("  X other.lua", modified_pattern), -1,
+    "カスタム modified パターンが通常行にマッチしない")
+
+  -- 正規表現メタ文字を含むカスタムアイコンもリテラルとして扱う
+  config.setup({ icons = { current = "[", modified = ".*" } })
+  picker:_apply_highlights()
+  current_pattern = match_pattern("BufCtlIndicator")
+  modified_pattern = match_pattern("BufCtlModified")
+  assert_eq(current_pattern, "^\\V[", "メタ文字を含む current パターンが作られる")
+  assert_eq(modified_pattern, "\\V.*", "メタ文字を含む modified パターンが作られる")
+  assert_eq(vim.fn.match("[.*X current.lua", current_pattern), 0,
+    "メタ文字の current パターンが先頭スロットのアイコンにマッチする")
+  assert_eq(vim.fn.match(" .*X modified.lua", modified_pattern), 1,
+    "メタ文字の modified パターンが2列目のアイコンにマッチする")
+  assert_eq(vim.fn.match("  X other.lua", modified_pattern), -1,
+    "エスケープした .* パターンが任意の行にマッチしない")
+
+  -- 空アイコン: 空パターンを登録せず全行にマッチさせない
+  config.setup({ icons = { current = "", modified = "" } })
+  picker:_apply_highlights()
+  assert_eq(match_pattern("BufCtlIndicator"), nil,
+    "current が空なら indicator のパターンを登録しない")
+  assert_eq(match_pattern("BufCtlModified"), nil,
+    "modified が空なら modified のパターンを登録しない")
+
+  -- 後始末: ウィンドウ・バッファ・設定を元に戻す
+  vim.api.nvim_win_close(test_win, true)
+  vim.api.nvim_buf_delete(test_buf, { force = true })
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.api.nvim_set_current_win(orig_win)
+  end
+  config.setup({})
 end)
 
 ----------------------------------------------------------------------
