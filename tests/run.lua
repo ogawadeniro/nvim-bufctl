@@ -854,6 +854,89 @@ suite("picker.lua (最大幅と省略表示)", function()
 end)
 
 ----------------------------------------------------------------------
+-- Picker の表示幅計測 (全角文字・タブ)
+----------------------------------------------------------------------
+suite("picker.lua (表示幅計測)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 全角文字とタブを含む名前のバッファを用意する
+  local wide_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(wide_buf, "あいうえお_buf.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = wide_buf })
+  local tab_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(tab_buf, "tab\tname_buf.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = tab_buf })
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+    "全角文字・タブを含むバッファでピッカーが開く")
+  if picker_winid and vim.api.nvim_win_is_valid(picker_winid) then
+    local lines = vim.api.nvim_buf_get_lines(picker_bufnr, 0, -1, false)
+    local max_display = 0
+    local has_wide = false
+    local has_tab = false
+    for _, line in ipairs(lines) do
+      max_display = math.max(max_display, vim.fn.strdisplaywidth(line))
+      if line:find("あ", 1, true) then
+        has_wide = true
+      end
+      if line:find("\t", 1, true) then
+        has_tab = true
+      end
+    end
+    local wcfg = vim.api.nvim_win_get_config(picker_winid)
+    assert_true(has_wide, "全角文字を含む行が描画される")
+    assert_true(has_tab, "タブを含む行が描画される")
+    assert_eq(wcfg.width, max_display, "全角文字・タブがあってもウィンドウ幅が描画幅と一致する")
+  end
+
+  -- 後始末: ピッカー・バッファ・設定・グローバルを元に戻す
+  picker:close()
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      vim.api.nvim_win_close(w, true)
+    end
+  end
+  vim.api.nvim_buf_delete(tab_buf, { force = true })
+  vim.api.nvim_buf_delete(wide_buf, { force = true })
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
 -- Picker のウィンドウ位置設定
 ----------------------------------------------------------------------
 suite("picker.lua (ウィンドウ位置設定)", function()

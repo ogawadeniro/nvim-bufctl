@@ -14,15 +14,33 @@ local augroup = vim.api.nvim_create_augroup('bufctl', {})
 -- 省略記号 (U+2026)。表示幅は ambiwidth 設定に依存するため都度計測する
 local ELLIPSIS = "…"
 
+-- 描画幅 (セル数) を統一して計測する
+-- タブや全角文字も strdisplaywidth で測り、折り返しやウィンドウ幅の影響を受けないようにする
+local function display_width(text)
+    local win = vim.api.nvim_get_current_win()
+    local wrap = vim.api.nvim_get_option_value('wrap', { win = win })
+    if not wrap then
+        return vim.fn.strdisplaywidth(text)
+    end
+    -- 計測中だけ折り返しを無効にして、現在のウィンドウ幅で値が変わらないようにする
+    vim.api.nvim_set_option_value('wrap', false, { win = win })
+    local ok, width = pcall(vim.fn.strdisplaywidth, text)
+    vim.api.nvim_set_option_value('wrap', true, { win = win })
+    if not ok then
+        error(width)
+    end
+    return width
+end
+
 -- 表示幅 (セル数) を超える行を '…' で末尾省略する
 -- @return string, boolean: 省略後の文字列と省略したかどうか
 local function truncate_to_width(text, max_width)
-    local ellipsis_width = vim.fn.strdisplaywidth(ELLIPSIS)
+    local ellipsis_width = display_width(ELLIPSIS)
     -- 省略記号すら入らない幅では空文字にする
     if max_width <= ellipsis_width then
         return "", true
     end
-    if vim.fn.strdisplaywidth(text) <= max_width then
+    if display_width(text) <= max_width then
         return text, false
     end
     -- 省略記号の表示幅を確保した上で文字単位で切り詰める
@@ -32,7 +50,7 @@ local function truncate_to_width(text, max_width)
     local count = vim.fn.strchars(text)
     for i = 0, count - 1 do
         local ch = vim.fn.strcharpart(text, i, 1)
-        local w = vim.fn.strdisplaywidth(ch)
+        local w = display_width(ch)
         if width + w > limit then
             break
         end
@@ -215,8 +233,8 @@ function Picker:_window_width(rows)
     local max_width = config.get().window.max_width or 80
     local max_display = 0
     for _, row in ipairs(rows) do
-        -- 現在のウィンドウ幅に影響されないよう nvim_strwidth で表示幅を測る
-        max_display = math.max(max_display, vim.api.nvim_strwidth(row.text))
+        -- truncate_to_width と同じくタブや全角文字も含めた描画幅で測る
+        max_display = math.max(max_display, display_width(row.text))
     end
     return math.max(1, math.min(max_display, max_width))
 end
@@ -582,11 +600,11 @@ function Picker:_help_lines()
     -- キー列の表示幅を揃える
     local key_width = 0
     for _, entry in ipairs(entries) do
-        key_width = math.max(key_width, vim.fn.strdisplaywidth(entry.key))
+        key_width = math.max(key_width, display_width(entry.key))
     end
     local lines = {}
     for _, entry in ipairs(entries) do
-        local pad = string.rep(' ', key_width - vim.fn.strdisplaywidth(entry.key) + 2)
+        local pad = string.rep(' ', key_width - display_width(entry.key) + 2)
         table.insert(lines, entry.key .. pad .. entry.desc)
     end
     return lines
@@ -610,8 +628,8 @@ function Picker:_on_help()
     local lines = self:_help_lines()
     local max_width = 0
     for _, line in ipairs(lines) do
-        -- 現在のウィンドウ幅に影響されないよう nvim_strwidth で表示幅を測る
-        max_width = math.max(max_width, vim.api.nvim_strwidth(line))
+        -- タブや全角文字も含めた描画幅を display_width で統一して測る
+        max_width = math.max(max_width, display_width(line))
     end
     -- 余白なしで最長行と同じ幅にする (最低1セル確保)
     local width = math.max(1, max_width)
