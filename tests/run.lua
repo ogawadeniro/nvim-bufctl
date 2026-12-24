@@ -82,7 +82,7 @@ suite("config.lua", function()
   assert_eq(type(cfg.icons), "table", "icons テーブルが存在する")
   assert_eq(type(cfg.icons.dir), "string", "icons.dir が文字列")
   assert_eq(type(cfg.icons.current), "string", "icons.current が文字列")
-  assert_eq(cfg.icons.term, "", "デフォルト icons.term は端末アイコン")
+  assert_eq(cfg.icons.term, "", "デフォルト icons.term は端末アイコン")
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
@@ -250,7 +250,7 @@ suite("devicons と位置情報", function()
   end
   assert_true(term_item ~= nil, "端末バッファの item が収集される")
   if term_item then
-    assert_eq(term_item.text, "   zsh", "端末行の text が prefix + アイコン + 空白 + 名前になる")
+    assert_eq(term_item.text, "   zsh", "端末行の text が prefix + アイコン + 空白 + 名前になる")
     assert_eq(term_item.name_start, 6, "端末行の name_start が prefix 2 + アイコン 3 + 空白 1 を指す")
     -- 名前開始位置を表示幅で比較し、ファイル行と揃っているか確認する
     local term_col = vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.name_start - 1))

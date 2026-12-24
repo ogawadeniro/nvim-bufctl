@@ -8,7 +8,7 @@ local defaults = {
     icons = {
         dir = " 󰉋 ",
         -- 端末アイコンは devicons と同様に前後スペースなし (区切りスペースは表示行の構築側で付与)
-        term = "",
+        term = "",
         file = "  ",
         current = "▶",
         modified = " ",
