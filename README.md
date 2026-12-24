@@ -54,6 +54,7 @@ defaults:
 
 ```lua
 require('bufctl').setup({
+  notifications = true, -- Set to false to suppress vim.notify notifications.
   icons = {
     dir     = "󰉋",
     term    = "",
@@ -92,6 +93,8 @@ require('bufctl').setup({
 `row` / `col` are relative to `anchor` (default `'SW'`): with `SW`, `row` is the window's bottom edge and `col` its left edge. To place the picker at the top-left instead, set `anchor = 'NW'` with e.g. `row = 1, col = 1`. Passing `row = false` / `col = false` returns to the automatic placement (`row = lines - 2`, `col = 0`).
 
 All fields shown above are the defaults — omit any key to keep the default.
+
+`notifications` controls `vim.notify` messages from the picker; setting `notifications = false` suppresses them. The default is `true`.
 
 Calling `setup()` again rebuilds the configuration from the defaults merged with the options of that call, so overrides from a previous `setup()` are not carried over. Calling `setup({})` resets everything to the defaults.
 

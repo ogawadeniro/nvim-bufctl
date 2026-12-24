@@ -79,6 +79,7 @@ suite("config.lua", function()
   local config = require("bufctl.config")
 
   local cfg = config.get()
+  assert_eq(cfg.notifications, true, "デフォルト notifications は true")
   assert_eq(type(cfg.icons), "table", "icons テーブルが存在する")
   assert_eq(type(cfg.icons.dir), "string", "icons.dir が文字列")
   assert_eq(type(cfg.icons.current), "string", "icons.current が文字列")
@@ -110,11 +111,64 @@ suite("config.lua", function()
   assert_eq(re_setup.window.border, "rounded", "再呼び出しで前回の window.border 上書きが消える")
   assert_eq(re_setup.window.anchor, "NW", "再呼び出しの今回指定は反映される")
 
+  -- notifications の切り替えとデフォルト復帰
+  config.setup({ notifications = false })
+  assert_eq(config.get().notifications, false, "setup() で notifications を false にできる")
+
   -- setup({}) で全デフォルトに戻る
   config.setup({})
   local reset = config.get()
   assert_eq(reset.window.anchor, "SW", "setup({}) で window.anchor がデフォルトに戻る")
   assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
+  assert_eq(reset.notifications, true, "setup({}) で notifications が true に戻る")
+end)
+
+----------------------------------------------------------------------
+-- 通知の有効/無効 (picker.lua)
+----------------------------------------------------------------------
+suite("通知設定", function()
+  local config = require("bufctl.config")
+  local Picker = require("bufctl.picker")
+
+  local orig_notify = vim.notify
+  local calls = {}
+  vim.notify = function(msg, level, opts)
+    table.insert(calls, { msg = msg, level = level, opts = opts })
+  end
+
+  local ok, err = pcall(function()
+    local picker = setmetatable({}, { __index = Picker })
+
+    -- デフォルト (未指定) でも通知される
+    config.setup({})
+    picker:_notify("デフォルト通知", vim.log.levels.INFO)
+    assert_eq(#calls, 1, "デフォルトでは vim.notify が呼ばれる")
+    calls = {}
+
+    -- 無効時は vim.notify を呼ばない
+    config.setup({ notifications = false })
+    picker:_notify("通知テスト", vim.log.levels.WARN)
+    assert_eq(#calls, 0, "notifications=false では vim.notify が呼ばれない")
+
+    -- 有効時は従来どおりのメッセージ・レベル・タイトルで呼ばれる
+    config.setup({ notifications = true })
+    picker:_notify("通知テスト", vim.log.levels.WARN)
+    assert_eq(#calls, 1, "notifications=true では vim.notify が呼ばれる")
+    if calls[1] then
+      assert_eq(calls[1].msg, "通知テスト", "通知メッセージが従来どおり")
+      assert_eq(calls[1].level, vim.log.levels.WARN, "通知レベルが従来どおり")
+      if type(calls[1].opts) == "table" then
+        assert_eq(calls[1].opts.title, "BufCtl", "通知タイトルが BufCtl")
+      else
+        assert_true(false, "通知オプションがテーブルで渡される")
+      end
+    end
+  end)
+
+  -- 後始末: モックと設定を元に戻す
+  vim.notify = orig_notify
+  config.setup()
+  assert_true(ok, "通知設定の検証がエラーなく完了する" .. (ok and "" or (": " .. vim.inspect(err))))
 end)
 
 ----------------------------------------------------------------------
