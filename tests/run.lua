@@ -96,7 +96,8 @@ suite("config.lua", function()
   assert_eq(cfg.keymaps.split, "s", "デフォルト keymaps.split は s")
   assert_eq(cfg.keymaps.vsplit, "v", "デフォルト keymaps.vsplit は v")
   assert_eq(cfg.keymaps.tab, "t", "デフォルト keymaps.tab は t")
-  assert_eq(cfg.keymaps.preview, "P", "デフォルト keymaps.preview は P")
+  assert_eq(cfg.keymaps.preview, "p", "デフォルト keymaps.preview は p")
+  assert_eq(cfg.keymaps.preview_focus, "P", "デフォルト keymaps.preview_focus は P")
   assert_eq(cfg.keymaps.help, "g?", "デフォルト keymaps.help は g?")
 
   -- setup() によるマージ
@@ -1741,7 +1742,8 @@ suite("picker.lua (キーマップヘルプ)", function()
     local cfg = config.get()
     local keys = {
       cfg.keymaps.select, cfg.keymaps.split, cfg.keymaps.vsplit,
-      cfg.keymaps.tab, cfg.keymaps.delete, cfg.keymaps.preview, cfg.keymaps.help,
+      cfg.keymaps.tab, cfg.keymaps.delete, cfg.keymaps.preview,
+      cfg.keymaps.preview_focus, cfg.keymaps.help,
     }
     for _, lhs in ipairs(keys) do
       assert_true(content:find(lhs, 1, true) ~= nil, prefix .. "にキー " .. lhs .. " が含まれる")
@@ -1788,6 +1790,14 @@ suite("picker.lua (キーマップヘルプ)", function()
     assert_eq(vim.api.nvim_get_option_value("bufhidden", { buf = help_bufnr }), "wipe",
       "ヘルプバッファは bufhidden=wipe")
     assert_help_content(help_bufnr, "ヘルプ")
+    -- プレビュー表示とフォーカス切り替えの説明が両方含まれる
+    do
+      local content = table.concat(vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false), "\n")
+      assert_true(content:find("バッファをプレビュー表示", 1, true) ~= nil,
+        "ヘルプ内容にプレビュー表示の説明が含まれる")
+      assert_true(content:find("ピッカーとプレビューを行き来", 1, true) ~= nil,
+        "ヘルプ内容にフォーカス切り替えの説明が含まれる")
+    end
   end
 
   -- ヘルプウィンドウで q を実行すると閉じてピッカーへフォーカスが戻る
@@ -2028,24 +2038,24 @@ suite("picker.lua (バッファプレビュー)", function()
     "空・未ロード・端末バッファが一覧に含まれる")
 
   if picker_winid and vim.api.nvim_win_is_valid(picker_winid) then
-    -- A を選択して P でプレビューを開く
+    -- A を選択して p でプレビューを開く
     if row_a then
       vim.api.nvim_win_set_cursor(picker_winid, { row_a, 0 })
     end
-    assert_true(run_buf_map(picker_bufnr, "P"), "P のキーマップが登録されている")
+    assert_true(run_buf_map(picker_bufnr, "p"), "p のキーマップが登録されている")
     local preview_winid = picker.preview_winid
     local preview_bufnr = picker.preview_bufnr
     assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
-      "P でプレビューウィンドウが開く")
+      "p でプレビューウィンドウが開く")
     assert_true(preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(preview_bufnr),
       "プレビューバッファが作成される")
     assert_eq(vim.g.bufctl_preview_winid, preview_winid, "プレビュー winid がグローバルに保存される")
     assert_eq(vim.g.bufctl_preview_bufnr, preview_bufnr, "プレビュー bufnr がグローバルに保存される")
     assert_eq(vim.api.nvim_get_current_win(), picker_winid,
-      "プレビュー表示中もフォーカスはピッカーのまま")
+      "p で開いた直後のフォーカスはピッカーのまま")
     if preview_winid and vim.api.nvim_win_is_valid(preview_winid) then
       local wcfg = vim.api.nvim_win_get_config(preview_winid)
-      assert_eq(wcfg.focusable, false, "プレビューウィンドウは focusable=false")
+      assert_eq(wcfg.focusable, true, "プレビューウィンドウは focusable=true")
       -- ピッカーとプレビューが水平方向に重ならないことを確認する
       local pcfg = vim.api.nvim_win_get_config(picker_winid)
       local ppos = vim.api.nvim_win_get_position(picker_winid)
@@ -2065,7 +2075,24 @@ suite("picker.lua (バッファプレビュー)", function()
       local lines = preview_content(picker)
       assert_eq(lines[1], "line_a_1", "プレビューに選択バッファの1行目が表示される")
       assert_eq(lines[2], "line_a_2", "プレビューに選択バッファの2行目が表示される")
+      -- プレビューにはフォーカス切り替えキーのみ登録され、表示トグルキーは登録されない
+      local preview_maps = {}
+      for _, map in ipairs(vim.api.nvim_buf_get_keymap(preview_bufnr, "n")) do
+        preview_maps[map.lhs] = map
+      end
+      assert_true(type(preview_maps["P"]) == "table"
+        and type(preview_maps["P"].callback) == "function",
+        "プレビューバッファに preview_focus キー P が登録されている")
+      assert_eq(preview_maps["p"], nil, "プレビューバッファに表示トグルキー p は登録されない")
     end
+
+    -- P でピッカーとプレビューのフォーカスを切り替える
+    assert_true(run_buf_map(picker_bufnr, "P"), "ピッカーで P のキーマップが登録されている")
+    assert_eq(vim.api.nvim_get_current_win(), preview_winid,
+      "ピッカーで P を押すとプレビューへフォーカスが移る")
+    assert_true(run_buf_map(preview_bufnr, "P"), "プレビューで P のキーマップが登録されている")
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "プレビューで P を押すとピッカーへフォーカスが戻る")
 
     -- カーソルを別バッファ行に移動すると内容が更新される
     if row_b then
@@ -2106,23 +2133,33 @@ suite("picker.lua (バッファプレビュー)", function()
       assert_eq(lines[1], "term_line", "端末バッファを模擬したバッファの内容がプレビューに表示される")
     end
 
-    -- もう一度 P を押すとプレビューが閉じる
+    -- もう一度 p を押すとプレビューが閉じる
     if row_a then
       vim.api.nvim_win_set_cursor(picker_winid, { row_a, 0 })
     end
     local old_preview_winid = picker.preview_winid
     local old_preview_bufnr = picker.preview_bufnr
-    assert_true(run_buf_map(picker_bufnr, "P"), "再度 P を実行できる")
+    assert_true(run_buf_map(picker_bufnr, "p"), "再度 p を実行できる")
     assert_true(old_preview_winid == nil or not vim.api.nvim_win_is_valid(old_preview_winid),
-      "もう一度 P を押すとプレビューウィンドウが閉じる")
+      "もう一度 p を押すとプレビューウィンドウが閉じる")
     assert_true(old_preview_bufnr == nil or not vim.api.nvim_buf_is_valid(old_preview_bufnr),
-      "もう一度 P を押すとプレビューバッファも破棄される")
+      "もう一度 p を押すとプレビューバッファも破棄される")
     assert_eq(picker.preview_winid, nil, "閉じた後は preview_winid がクリアされる")
     assert_eq(vim.g.bufctl_preview_winid, nil, "閉じた後はグローバルの preview winid がクリアされる")
     assert_eq(vim.g.bufctl_preview_bufnr, nil, "閉じた後はグローバルの preview bufnr がクリアされる")
 
+    -- プレビュー非表示時に P を押してもフォーカスはピッカーのままでエラーにならない
+    local focus_ok, focus_err = pcall(function()
+      run_buf_map(picker_bufnr, "P")
+    end)
+    assert_true(focus_ok, "プレビュー非表示時の P がエラーにならない"
+      .. (focus_ok and "" or (": " .. vim.inspect(focus_err))))
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "プレビュー非表示時に P を押してもフォーカスはピッカーのまま")
+    assert_eq(picker.preview_winid, nil, "プレビュー非表示時に P を押しても preview_winid は nil のまま")
+
     -- 外部操作でプレビューウィンドウが閉じられても安全に扱える
-    assert_true(run_buf_map(picker_bufnr, "P"), "外部クローズテスト用に P でプレビューを開く")
+    assert_true(run_buf_map(picker_bufnr, "p"), "外部クローズテスト用に p でプレビューを開く")
     local ext_preview_winid = picker.preview_winid
     local ext_preview_bufnr = picker.preview_bufnr
     assert_true(ext_preview_winid ~= nil and vim.api.nvim_win_is_valid(ext_preview_winid),
@@ -2130,7 +2167,7 @@ suite("picker.lua (バッファプレビュー)", function()
     vim.api.nvim_win_close(ext_preview_winid, true)
     assert_true(not vim.api.nvim_buf_is_valid(ext_preview_bufnr),
       "外部操作でプレビューウィンドウを閉じると bufhidden=wipe でバッファも消える")
-    assert_true(run_buf_map(picker_bufnr, "P"), "無効なプレビュー状態の後でも P で再度開ける")
+    assert_true(run_buf_map(picker_bufnr, "p"), "無効なプレビュー状態の後でも p で再度開ける")
     local re_preview_winid = picker.preview_winid
     assert_true(re_preview_winid ~= nil and vim.api.nvim_win_is_valid(re_preview_winid),
       "無効なプレビュー状態を掃除して新しいプレビューウィンドウが開く")
@@ -2138,9 +2175,19 @@ suite("picker.lua (バッファプレビュー)", function()
     assert_eq(vim.g.bufctl_preview_winid, re_preview_winid,
       "新しいプレビュー winid がグローバルに保存される")
 
+    -- プレビューにフォーカスがある状態で閉じるとピッカーへフォーカスが戻る
+    assert_true(run_buf_map(picker_bufnr, "P"), "フォーカス復帰テスト用に P でプレビューへ移る")
+    assert_eq(vim.api.nvim_get_current_win(), re_preview_winid,
+      "フォーカス復帰テストではプレビューがカレント")
+    picker:_close_preview()
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid,
+      "プレビューにフォーカスがある状態で閉じるとピッカーへ戻る")
+    assert_true(run_buf_map(picker_bufnr, "p"), "close テスト用に p でプレビューを開き直す")
+    local close_preview_winid = picker.preview_winid
+
     -- プレビュー表示中に close() するとプレビューも閉じる
     picker:close()
-    assert_true(re_preview_winid == nil or not vim.api.nvim_win_is_valid(re_preview_winid),
+    assert_true(close_preview_winid == nil or not vim.api.nvim_win_is_valid(close_preview_winid),
       "ピッカーを close するとプレビューウィンドウも閉じる")
     assert_eq(vim.g.bufctl_preview_winid, nil, "ピッカー close 後にグローバルの preview winid がクリアされる")
     assert_eq(vim.g.bufctl_preview_bufnr, nil, "ピッカー close 後にグローバルの preview bufnr がクリアされる")
@@ -2157,12 +2204,15 @@ suite("picker.lua (バッファプレビュー)", function()
   local custom_bufnr = picker_custom.bufnr
   assert_true(custom_winid ~= nil and vim.api.nvim_win_is_valid(custom_winid),
     "カスタム preview 用ピッカーが開く")
-  assert_eq(vim.fn.maparg("P", "n"), "", "カスタム preview 設定時はデフォルトの P が登録されない")
+  assert_eq(vim.fn.maparg("p", "n"), "", "カスタム preview 設定時はデフォルトの p が登録されない")
+  assert_true(vim.fn.maparg("P", "n") ~= "", "カスタム preview 設定時も preview_focus の P は登録される")
   local help_content = table.concat(picker_custom:_help_lines(), "\n")
   assert_true(help_content:find("K", 1, true) ~= nil,
     "ヘルプ内容にカスタム preview キーが含まれる")
-  assert_true(help_content:find("プレビュー", 1, true) ~= nil,
+  assert_true(help_content:find("バッファをプレビュー表示", 1, true) ~= nil,
     "ヘルプ内容にプレビューの説明が含まれる")
+  assert_true(help_content:find("ピッカーとプレビューを行き来", 1, true) ~= nil,
+    "ヘルプ内容にフォーカス切り替えの説明が含まれる")
   assert_true(run_buf_map(custom_bufnr, "K"), "カスタム preview キー K が登録されている")
   assert_true(picker_custom.preview_winid ~= nil
     and vim.api.nvim_win_is_valid(picker_custom.preview_winid),
@@ -2170,6 +2220,74 @@ suite("picker.lua (バッファプレビュー)", function()
   picker_custom:close()
   if custom_bufnr and vim.api.nvim_buf_is_valid(custom_bufnr) then
     vim.api.nvim_buf_delete(custom_bufnr, { force = true })
+  end
+
+  -- カスタム keymaps.preview_focus がピッカー・プレビュー双方に反映される
+  config.setup({ keymaps = { preview_focus = "K" } })
+  local picker_focus = Picker.new()
+  picker_focus:open()
+  local focus_winid = picker_focus.winid
+  local focus_bufnr = picker_focus.bufnr
+  assert_true(focus_winid ~= nil and vim.api.nvim_win_is_valid(focus_winid),
+    "カスタム preview_focus 用ピッカーが開く")
+  assert_eq(vim.fn.maparg("P", "n"), "",
+    "カスタム preview_focus 設定時はデフォルトの P が登録されない")
+  assert_true(run_buf_map(focus_bufnr, "p"), "カスタム preview_focus テスト用に p でプレビューを開く")
+  local focus_preview_winid = picker_focus.preview_winid
+  local focus_preview_bufnr = picker_focus.preview_bufnr
+  assert_true(focus_preview_winid ~= nil and vim.api.nvim_win_is_valid(focus_preview_winid),
+    "カスタム preview_focus テスト用プレビューが開く")
+
+  -- バッファのノーマルマップを lhs -> map の表にする
+  local function buf_normal_maps(bufnr)
+    local maps = {}
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+      maps[map.lhs] = map
+    end
+    return maps
+  end
+
+  local function has_callback(maps, lhs)
+    return type(maps[lhs]) == "table" and type(maps[lhs].callback) == "function"
+  end
+
+  local focus_picker_maps = buf_normal_maps(focus_bufnr)
+  local focus_preview_maps = buf_normal_maps(focus_preview_bufnr)
+  assert_true(has_callback(focus_picker_maps, "K"), "ピッカーにカスタム preview_focus キー K が登録される")
+  assert_true(has_callback(focus_preview_maps, "K"), "プレビューにカスタム preview_focus キー K が登録される")
+  assert_eq(focus_picker_maps["P"], nil, "ピッカーにデフォルトの P は残らない")
+  assert_eq(focus_preview_maps["P"], nil, "プレビューにデフォルトの P は残らない")
+
+  -- カスタムキー K でピッカーとプレビューのフォーカスを切り替えられる
+  assert_true(run_buf_map(focus_bufnr, "K"), "ピッカーで K を実行できる")
+  assert_eq(vim.api.nvim_get_current_win(), focus_preview_winid,
+    "ピッカーで K を押すとプレビューへフォーカスが移る")
+  assert_true(run_buf_map(focus_preview_bufnr, "K"), "プレビューで K を実行できる")
+  assert_eq(vim.api.nvim_get_current_win(), focus_winid,
+    "プレビューで K を押すとピッカーへフォーカスが戻る")
+
+  -- キー変更後の再設定で古いキーが残らない (プレビュー再描画時)
+  config.setup({ keymaps = { preview_focus = "J" } })
+  picker_focus:_render_preview(picker_focus.items[1])
+  focus_preview_maps = buf_normal_maps(focus_preview_bufnr)
+  assert_true(has_callback(focus_preview_maps, "J"),
+    "キー変更後の再描画でプレビューに新しいキー J が登録される")
+  assert_eq(focus_preview_maps["K"], nil, "キー変更後の再描画で古いキー K は残らない")
+
+  -- キー変更後の再設定で古いキーが残らない (ピッカーとプレビューの再設定時)
+  picker_focus:_setup_keymaps()
+  focus_picker_maps = buf_normal_maps(focus_bufnr)
+  focus_preview_maps = buf_normal_maps(focus_preview_bufnr)
+  assert_true(has_callback(focus_picker_maps, "J"),
+    "キー再設定でピッカーに新しいキー J が登録される")
+  assert_eq(focus_picker_maps["K"], nil, "キー再設定でピッカーの古いキー K は残らない")
+  assert_true(has_callback(focus_preview_maps, "J"),
+    "キー再設定でプレビューにも新しいキー J が登録される")
+  assert_eq(focus_preview_maps["K"], nil, "キー再設定でプレビューの古いキー K は残らない")
+
+  picker_focus:close()
+  if focus_bufnr and vim.api.nvim_buf_is_valid(focus_bufnr) then
+    vim.api.nvim_buf_delete(focus_bufnr, { force = true })
   end
 
   -- 後始末: テスト用バッファ・設定・グローバルを元に戻す
@@ -2266,7 +2384,7 @@ suite("picker.lua (プレビューの削除後追従)", function()
   vim.api.nvim_win_set_cursor(picker_winid, { 1, 0 })
   picker:_on_preview()
   assert_true(picker.preview_winid ~= nil and vim.api.nvim_win_is_valid(picker.preview_winid),
-    "削除前に P でプレビューが開く")
+    "削除前に p でプレビューが開く")
   local lines = vim.api.nvim_buf_get_lines(picker.preview_bufnr, 0, -1, false)
   assert_eq(lines[1], "delete_1", "削除前は削除対象バッファの内容がプレビューに表示される")
 
@@ -2478,7 +2596,7 @@ suite("picker.lua (プレビュー外部クローズ)", function()
     vim.api.nvim_buf_delete(picker_bufnr, { force = true })
   end
 
-  -- プレビューバッファだけが無効になった場合も掃除され、P で作り直せる
+  -- プレビューバッファだけが無効になった場合も掃除され、p で作り直せる
   local picker2 = Picker.new()
   picker2:open()
   local picker2_winid = picker2.winid
@@ -2497,7 +2615,7 @@ suite("picker.lua (プレビュー外部クローズ)", function()
   assert_true(not vim.api.nvim_win_is_valid(broken_preview_winid),
     "プレビューバッファが無効な場合は古いプレビューウィンドウを閉じる")
   assert_true(picker2.preview_winid ~= nil and vim.api.nvim_win_is_valid(picker2.preview_winid),
-    "プレビューバッファ無効後も P で新しいプレビューを開ける")
+    "プレビューバッファ無効後も p で新しいプレビューを開ける")
   assert_true(picker2.preview_winid ~= broken_preview_winid,
     "プレビューが作り直される")
   picker2:close()
@@ -2675,7 +2793,10 @@ suite("doc/bufctl.txt", function()
   -- デフォルト設定の一部が記載されているか確認する
   assert_true(content:find("max_width = 80", 1, true) ~= nil, "デフォルトの window.max_width が記載されている")
   assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
-  assert_true(content:find("preview = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
+  assert_true(content:find("preview = 'p'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
+  assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
+  assert_true(content:find("focusable floating window", 1, true) ~= nil,
+    "プレビューがフォーカス可能なフロートであることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
 end)
 
