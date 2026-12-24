@@ -34,6 +34,7 @@ local defaults = {
         vsplit = 'v',
         tab = 't',
         delete = 'D',
+        preview = 'P',
         help = 'g?',
         close = { 'q', '<Esc>' },
     },

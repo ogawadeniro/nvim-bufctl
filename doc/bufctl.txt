@@ -73,6 +73,7 @@ An explicit setup call is required: >
         vsplit = 'v', -- Open the selected buffer in a vertical split.
         tab    = 't', -- Open the selected buffer in a new tab.
         delete = 'D',
+        preview = 'P', -- Toggle a preview of the selected buffer.
         help   = 'g?', -- Show the keymap help in a floating window.
         close  = { 'q', '<Esc>' }, -- Must be a table.
       },
@@ -120,12 +121,18 @@ Keymaps in the picker float window (all configurable via
   `v`            Open the selected buffer in a vertical split
   `t`            Open the selected buffer in a new tab
   `D`            Delete the selected buffer (confirms if modified)
+  `P`            Toggle a preview of the selected buffer
   `g?`           Show the keymap help in a floating window
   `q` / `<Esc>`  Close the picker
 
 The keymap help (default `g?`) shows the currently configured keymaps in a
 floating window. Press `q`, `<Esc>`, or `g?` again to close the help and
 return to the picker.
+
+The preview (default `P`) opens a non-focusable floating window next to the
+picker showing the contents of the selected buffer, and updates as the
+selection moves. Press `P` again to close it. The preview closes together
+with the picker.
 
 ==============================================================================
 6. COMMANDS AND API                                    *bufctl-commands*

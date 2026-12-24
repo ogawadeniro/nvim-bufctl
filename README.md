@@ -2,7 +2,7 @@
 
 A minimal Neovim plugin to list and switch between open buffers via a floating window picker.
 
-Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `s` to open in a horizontal split, `v` to open in a vertical split, `t` to open in a new tab, `D` to delete, `g?` to show the keymap help (close the help with `q` / `<Esc>` / `g?`), or `q` / `<Esc>` to close.
+Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `s` to open in a horizontal split, `v` to open in a vertical split, `t` to open in a new tab, `D` to delete, `P` to toggle a preview of the selected buffer, `g?` to show the keymap help (close the help with `q` / `<Esc>` / `g?`), or `q` / `<Esc>` to close.
 
 ## Requirements
 
@@ -69,6 +69,7 @@ require('bufctl').setup({
     vsplit = 'v', -- Open the selected buffer in a vertical split.
     tab    = 't', -- Open the selected buffer in a new tab.
     delete = 'D',
+    preview = 'P', -- Toggle a preview of the selected buffer.
     help   = 'g?', -- Show the keymap help in a floating window.
     close  = {"q", "<Esc>"}, -- Must be a table.
   },

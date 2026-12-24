@@ -45,12 +45,15 @@ No other external deps. Confirmation uses `vim.fn.input` (built-in).
 | `v` | Open selected buffer in a vertical split |
 | `t` | Open selected buffer in a new tab |
 | `D` | Delete selected buffer (confirms via input if modified) |
+| `P` | Toggle preview of selected buffer (non-focusable float window) |
 | `g?` | Show keymap help in a floating window |
 | `q` / `<Esc>` | Close picker |
 
 ## State
 
 Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` while the picker is open and restored on close.
+
+Auxiliary float windows share state via globals: help uses `vim.g.bufctl_help_winid` / `vim.g.bufctl_help_bufnr`, and preview uses `vim.g.bufctl_preview_winid` / `vim.g.bufctl_preview_bufnr`. This state is cleaned up when its window or buffer becomes invalid, when `Picker.new()` finds a valid preview but no valid picker window (orphan), and when the picker closes (`Picker:close()` or external close via the `WinClosed` autocmd).
 
 ## Language
 

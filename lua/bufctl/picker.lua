@@ -42,6 +42,72 @@ local function truncate_to_width(text, max_width)
     return result .. ELLIPSIS, true
 end
 
+-- プレビューに表示する行を取得する
+-- 対象バッファが空・未ロード・読み込み不可でもプレースホルダを返して落ちないようにする
+-- @param bufnr number: 対象バッファ
+-- @param max_lines number: 取得する最大行数
+-- @return string[]: プレビュー表示行
+local function preview_lines(bufnr, max_lines)
+    if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then
+        return { "(buffer not loaded)" }
+    end
+    if not vim.api.nvim_buf_is_loaded(bufnr) then
+        return { "(buffer not loaded)" }
+    end
+    -- 端末バッファなど特殊なバッファでもエラーにならないよう protected call で読む
+    local ok, lines = pcall(vim.api.nvim_buf_get_lines, bufnr, 0, max_lines, false)
+    if not ok or type(lines) ~= 'table' then
+        return { "(buffer not loaded)" }
+    end
+    if #lines == 0 or (#lines == 1 and lines[1] == "") then
+        return { "(empty buffer)" }
+    end
+    return lines
+end
+
+-- プレビューウィンドウの配置を計算する
+-- ピッカーの右隣を基本とし、画面幅が足りない場合は左隣へ回す
+-- @param picker_winid number: ピッカーのウィンドウID
+-- @param height number: プレビューの内容行数
+-- @return table: { row, col, width, height }
+local function preview_geometry(picker_winid, height)
+    local columns = vim.o.columns
+    local total_lines = vim.o.lines
+    local pcfg = vim.api.nvim_win_get_config(picker_winid)
+    local ppos = vim.api.nvim_win_get_position(picker_winid)
+    local prow, pcol = ppos[1], ppos[2]
+    local pwidth = pcfg.width
+    -- ボーダーと余白の分を確保する
+    local gap = 2
+    local max_height = math.max(1, total_lines - 2)
+    height = math.max(1, math.min(height, max_height))
+    local max_width = 60
+    local right_col = pcol + pwidth + gap + 1
+    local right_space = columns - right_col - 1
+    local left_space = pcol - gap
+    local width, col
+    if right_space >= 10 then
+        width = math.min(max_width, right_space)
+        col = right_col
+    elseif left_space >= 10 then
+        width = math.min(max_width, left_space)
+        col = math.max(0, pcol - width - gap)
+    elseif right_space >= left_space then
+        width = math.min(max_width, math.max(1, right_space))
+        col = right_col
+    else
+        width = math.min(max_width, math.max(1, left_space))
+        col = math.max(0, pcol - width - gap)
+    end
+    width = math.max(1, math.min(width, math.max(1, columns - 2)))
+    col = math.max(0, math.min(col, math.max(0, columns - width - 1)))
+    local row = math.max(0, math.min(prow, math.max(0, total_lines - height - 2)))
+    return { row = row, col = col, width = width, height = height }
+end
+
+-- テストから配置計算を検証できるよう内部関数として公開する
+Picker._preview_geometry = preview_geometry
+
 function Picker.new()
     local self = setmetatable({}, Picker)
     -- 前回のピッカー情報をグローバルから引き継ぐ (再表示時に再利用)
@@ -58,6 +124,18 @@ function Picker.new()
         self.help_bufnr = nil
     end
     self:_store_help_state()
+    -- プレビュー状態もグローバルから引き継ぎ、無効なら掃除する
+    self.preview_winid = vim.g.bufctl_preview_winid
+    self.preview_bufnr = vim.g.bufctl_preview_bufnr
+    local picker_win_ok = self.winid ~= nil and vim.api.nvim_win_is_valid(self.winid)
+    local preview_win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
+    local preview_buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    if not (picker_win_ok and preview_win_ok and preview_buf_ok) then
+        -- ピッカーが無効なら孤立プレビューとして破棄し、バッファ無効時も作り直せるようにする
+        self:_close_preview()
+    else
+        self:_store_preview_state()
+    end
     -- ヘルプにフォーカスがある状態で新しい Picker が作られたら、孤児ヘルプを閉じて
     -- ピッカーへフォーカスを戻す (pre_winid にヘルプウィンドウを採用しない)
     if self.help_winid and vim.api.nvim_get_current_win() == self.help_winid then
@@ -72,6 +150,12 @@ end
 function Picker:_store_help_state()
     vim.g.bufctl_help_winid = self.help_winid
     vim.g.bufctl_help_bufnr = self.help_bufnr
+end
+
+-- プレビュー状態をグローバルへ保存する (nil はクリア)
+function Picker:_store_preview_state()
+    vim.g.bufctl_preview_winid = self.preview_winid
+    vim.g.bufctl_preview_bufnr = self.preview_bufnr
 end
 
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
@@ -174,6 +258,8 @@ function Picker:close()
     -- ヘルプも開いていれば閉じてバッファを破棄する
     -- (この後ピッカー自体を閉じるのでフォーカス移動は不要)
     self:_close_help(false)
+    -- プレビューも開いていれば閉じてバッファを破棄する
+    self:_close_preview()
     if self.winid and vim.api.nvim_win_is_valid(self.winid) then
         vim.api.nvim_win_close(self.winid, true)
     end
@@ -199,6 +285,54 @@ function Picker:_close_help(restore_focus)
     if restore_focus and closed and self.winid and vim.api.nvim_win_is_valid(self.winid) then
         vim.fn.win_gotoid(self.winid)
     end
+end
+
+-- プレビューウィンドウを閉じてバッファを破棄する
+function Picker:_close_preview()
+    local closed = false
+    -- 念のためフォーカスがプレビュー側にあったかを記録する
+    local was_current = self.preview_winid ~= nil
+        and vim.api.nvim_win_is_valid(self.preview_winid)
+        and vim.api.nvim_get_current_win() == self.preview_winid
+    if self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid) then
+        vim.api.nvim_win_close(self.preview_winid, true)
+        closed = true
+    end
+    if self.preview_bufnr and vim.api.nvim_buf_is_valid(self.preview_bufnr) then
+        vim.api.nvim_buf_delete(self.preview_bufnr, { force = true })
+    end
+    self.preview_winid = nil
+    self.preview_bufnr = nil
+    self:_store_preview_state()
+    -- プレビューがカレントだった場合のみピッカーへフォーカスを戻す
+    if closed and was_current and self.winid and vim.api.nvim_win_is_valid(self.winid) then
+        vim.fn.win_gotoid(self.winid)
+    end
+end
+
+-- プレビューウィンドウ・バッファのどちらかが無効なら閉じて掃除する
+function Picker:_cleanup_invalid_preview()
+    if not (self.preview_winid or self.preview_bufnr) then
+        return
+    end
+    local win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
+    local buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    if not (win_ok and buf_ok) then
+        self:_close_preview()
+    end
+end
+
+-- ピッカーウィンドウが close() を経由せず閉じられたときの後始末
+-- @param closed_winid number: 閉じられたウィンドウID
+function Picker:_on_picker_win_closed(closed_winid)
+    if self.winid ~= closed_winid then
+        return
+    end
+    -- 孤児になるプレビューとヘルプを閉じて状態をクリアする
+    self:_close_preview()
+    self:_close_help(false)
+    self.bufnr = nil
+    self.winid = nil
 end
 
 -- バッファとウィンドウが共に有効か
@@ -267,6 +401,20 @@ function Picker:_ensure_window(rows)
     -- グローバルに保存して再表示時に再利用できるようにする
     vim.g.bufctl_bufnr = bufnr
     vim.g.bufctl_winid = winid
+    -- ピッカーが外部から閉じられた場合にプレビューやヘルプを残さないよう監視する
+    vim.api.nvim_clear_autocmds({
+        group = augroup,
+        event = 'WinClosed',
+        pattern = tostring(winid),
+    })
+    vim.api.nvim_create_autocmd('WinClosed', {
+        group = augroup,
+        pattern = tostring(winid),
+        once = true,
+        callback = function()
+            self:_on_picker_win_closed(winid)
+        end,
+    })
     return true
 end
 
@@ -350,6 +498,8 @@ function Picker:_setup_cursor()
         group = augroup,
         callback = function()
             vim.cmd("noautocmd normal! 0")
+            -- プレビューが開いていれば選択行のバッファ内容へ追従させる
+            self:_update_preview()
         end,
         buffer = self.bufnr,
     })
@@ -383,6 +533,10 @@ function Picker:_setup_keymaps()
         noremap = true,
         callback = function() self:_on_delete() end,
     })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.preview, "", {
+        noremap = true,
+        callback = function() self:_on_preview() end,
+    })
     vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.help, "", {
         noremap = true,
         callback = function() self:_on_help() end,
@@ -407,6 +561,7 @@ function Picker:_help_lines()
         { key = keymaps.vsplit, desc = '垂直分割で開く' },
         { key = keymaps.tab, desc = '新しいタブで開く' },
         { key = keymaps.delete, desc = 'バッファを削除' },
+        { key = keymaps.preview, desc = 'バッファをプレビュー表示' },
         { key = keymaps.help, desc = 'キーマップヘルプを表示' },
         { key = close_keys, desc = 'ピッカーを閉じる' },
     }
@@ -484,6 +639,106 @@ function Picker:_on_help()
             callback = function() self:_close_help(true) end,
         })
     end
+end
+
+-- プレビューバッファの内容とウィンドウ形状を対象 item に合わせて更新する
+-- @param item table: プレビュー対象の item
+function Picker:_render_preview(item)
+    -- ウィンドウだけでなくバッファの有効性も確認し、無効なら閉じて作り直せるようにする
+    self:_cleanup_invalid_preview()
+    if not (self.preview_winid and self.preview_bufnr) then
+        return
+    end
+    local max_rows = math.min(200, math.max(1, vim.o.lines - 4))
+    local lines = preview_lines(item.bufnr, max_rows)
+    local geo = preview_geometry(self.winid, #lines)
+
+    vim.api.nvim_set_option_value('modifiable', true, { buf = self.preview_bufnr })
+    vim.api.nvim_set_option_value('readonly', false, { buf = self.preview_bufnr })
+    vim.api.nvim_buf_set_lines(self.preview_bufnr, 0, -1, false, lines)
+    vim.api.nvim_set_option_value('modifiable', false, { buf = self.preview_bufnr })
+    vim.api.nvim_set_option_value('readonly', true, { buf = self.preview_bufnr })
+
+    -- 対象バッファの filetype をプレビューに反映する (任意・失敗しても続行)
+    local ft_ok, ft = pcall(vim.api.nvim_get_option_value, 'filetype', { buf = item.bufnr })
+    if ft_ok and type(ft) == 'string' then
+        pcall(vim.api.nvim_set_option_value, 'filetype', ft, { buf = self.preview_bufnr })
+    end
+
+    -- 内容行数に合わせて高さと配置を更新する
+    pcall(vim.api.nvim_win_set_config, self.preview_winid, {
+        relative = 'editor',
+        row = geo.row,
+        col = geo.col,
+        width = geo.width,
+        height = geo.height,
+    })
+end
+
+-- プレビューが開いていれば選択行のバッファへ追従させ、対象が無ければ閉じる
+function Picker:_update_preview()
+    if not (self.preview_winid or self.preview_bufnr) then
+        return
+    end
+    local win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
+    local buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    -- 外部操作でウィンドウ・バッファが閉じられた場合は無効状態を掃除して終わる
+    if not (win_ok and buf_ok) then
+        self:_cleanup_invalid_preview()
+        return
+    end
+    local item = self.items[vim.fn.line('.')]
+    if not item or not item.bufnr or not vim.api.nvim_buf_is_valid(item.bufnr) then
+        self:_close_preview()
+        return
+    end
+    self:_render_preview(item)
+end
+
+-- P: 選択中バッファのプレビューをトグル表示する
+function Picker:_on_preview()
+    local item = self:_selected_item()
+    if not item then
+        return
+    end
+    -- 外部操作で無効になったプレビュー状態を掃除する
+    self:_cleanup_invalid_preview()
+    -- 既に開いていれば閉じて終わる (トグル)
+    if self.preview_winid then
+        self:_close_preview()
+        return
+    end
+
+    local max_rows = math.min(200, math.max(1, vim.o.lines - 4))
+    local lines = preview_lines(item.bufnr, max_rows)
+    local geo = preview_geometry(self.winid, #lines)
+
+    -- プレビュー用のスクラッチバッファを作成する
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    -- 外部操作でウィンドウが閉じられたらバッファも破棄させる
+    vim.api.nvim_set_option_value('bufhidden', 'wipe', { buf = bufnr })
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+    vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
+    vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
+
+    local cfg = config.get()
+    -- focusable=false にしてフォーカスはピッカーのまま維持する
+    local winid = vim.api.nvim_open_win(bufnr, false, {
+        width = geo.width,
+        height = geo.height,
+        row = geo.row,
+        col = geo.col,
+        focusable = false,
+        border = cfg.window.border,
+        style = cfg.window.style,
+        relative = 'editor',
+        anchor = 'NW',
+    })
+    self.preview_winid = winid
+    self.preview_bufnr = bufnr
+    self:_store_preview_state()
+    -- filetype の反映も含めて描画する
+    self:_render_preview(item)
 end
 
 -- Enter: 選択行のバッファに移動
@@ -578,6 +833,8 @@ function Picker:_refresh_after_delete()
     -- 行数が減ってカーソルが範囲外にならないよう、有効範囲にクランプして設定する
     local row = math.min(vim.api.nvim_win_get_cursor(self.winid)[1], #self.items)
     vim.api.nvim_win_set_cursor(self.winid, { row, 0 })
+    -- プレビューが開いていれば削除後の選択行に合わせて更新する
+    self:_update_preview()
 end
 
 return Picker
