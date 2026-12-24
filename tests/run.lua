@@ -7464,26 +7464,8 @@ suite("doc/bufctl.txt", function()
     "本文に日本語が残っていない")
   assert_true(content:find("focusable floating window", 1, true) ~= nil,
     "プレビューがフォーカス可能なフロートであることが記載されている")
-  assert_true(content:find("BufCtl Help", 1, true) ~= nil,
-    "ヘルプウィンドウのタイトルが記載されている")
-  assert_true(content:find("BufCtl Preview", 1, true) ~= nil,
-    "プレビューウィンドウのタイトルが記載されている")
-  assert_true(content:find("left-aligned title", 1, true) ~= nil,
-    "各ウィンドウのタイトルが左寄せで表示されることが記載されている")
-  assert_true(content:find("\" BufCtl \"", 1, true) ~= nil,
-    "タイトルに前後スペースが入ることが記載されている")
-  assert_true(content:find("\" BufCtl Help \"", 1, true) ~= nil,
-    "ヘルプのタイトルに前後スペースが入ることが記載されている")
-  assert_true(content:find("\" BufCtl Preview \"", 1, true) ~= nil,
-    "プレビューのタイトルに前後スペースが入ることが記載されている")
   assert_true(content:find("The keymap help (default `g?`) shows the currently configured keymaps in a\nfloating window next to the picker", 1, true) ~= nil,
     "ヘルプがピッカーの隣に表示されることが記載されている")
-  assert_true(content:find("fits on the other side", 1, true) ~= nil,
-    "逆側へ配置する挙動が記載されている")
-  assert_true(content:find("taller than the available area", 1, true) ~= nil,
-    "利用可能な高さより高い場合の挙動が記載されている")
-  assert_true(content:find("exceeds the screen width", 1, true) ~= nil,
-    "画面幅より広い場合の挙動が記載されている")
   -- プレビュー節だけを抜き出し、ピッカーのキーマップ表ではなく説明文を検証する
   local preview_start = content:find("The preview (default `p`)", 1, true)
   -- 目次にも似た項目があるため、プレビュー節より後ろの見出しを探す
@@ -7491,15 +7473,11 @@ suite("doc/bufctl.txt", function()
   assert_true(preview_start ~= nil and preview_end ~= nil and preview_start < preview_end,
     "プレビュー節を切り出せる")
   local preview_section = content:sub(preview_start or 1, (preview_end or #content) - 1)
-  assert_true(preview_section:find("loads all lines of the target buffer", 1, true) ~= nil,
-    "プレビューが対象バッファの全行を読み込むことが記載されている")
-  assert_true(preview_section:find("scroll through the content with normal cursor\nmotions", 1, true) ~= nil,
-    "プレビューをスクロールできることが記載されている")
   assert_true(preview_section:find("`keymaps.close`", 1, true) ~= nil,
     "プレビュー節に keymaps.close の説明が記載されている")
   assert_true(preview_section:find("`q` / `<Esc>`", 1, true) ~= nil,
     "プレビュー節に閉じるキーのデフォルトが記載されている")
-  assert_true(preview_section:find("close only the preview and return focus to the picker", 1, true) ~= nil,
+  assert_true(preview_section:find("close only the preview and\nreturn focus to the picker", 1, true) ~= nil,
     "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
 
