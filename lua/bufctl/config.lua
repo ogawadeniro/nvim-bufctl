@@ -4,14 +4,13 @@
 local M = {}
 
 local defaults = {
-    -- 各バッファ種別に付与するアイコン文字列
+    -- 各バッファ種別に付与するアイコン文字列（前後スペースを含めない。余白は表示行の構築側で付与する）
     icons = {
-        dir = " 󰉋 ",
-        -- 端末アイコンは devicons と同様に前後スペースなし (区切りスペースは表示行の構築側で付与)
+        dir = "󰉋",
         term = "",
-        file = "  ",
+        file = "",
         current = "▶",
-        modified = " ",
+        modified = "",
     },
     -- フロートウィンドウの設定 (nvim_open_win に渡す)
     window = {

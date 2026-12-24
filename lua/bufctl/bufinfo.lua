@@ -55,7 +55,8 @@ function M.collect(pre_winid)
         end
 
         local prefix = is_current and (ico.current .. " ") or "  "
-        local suffix = is_modified and ico.modified or ""
+        -- 変更アイコンの前には区切りスペースを付与する
+        local suffix = is_modified and (" " .. ico.modified) or ""
 
         -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
         local text = prefix .. icon .. " " .. raw_name .. suffix

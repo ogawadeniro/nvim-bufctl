@@ -55,11 +55,11 @@ defaults:
 ```lua
 require('bufctl').setup({
   icons = {
-    dir     = " 󰉋 ",
+    dir     = "󰉋",
     term    = "",
-    file    = "  ",
+    file    = "",
     current = "▶",
-    modified = " ",
+    modified = "",
   },
   keymaps = {
     open   = '<leader>b',
@@ -77,6 +77,8 @@ require('bufctl').setup({
 ```
 
 All fields shown above are the defaults — omit any key to keep the default.
+
+Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. If you customize icons, specify only the glyph itself (spaces around custom icons would be doubled).
 
 You can also open the picker programmatically or via a command:
 
