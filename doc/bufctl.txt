@@ -151,10 +151,10 @@ return to the picker.
 
 The preview (default `p`) opens a focusable floating window next to the
 picker showing the contents of the selected buffer, and updates as the
-selection moves. Press `p` again to close it. Press `P` (default
-keymaps.preview_focus) to move focus between the picker and the preview;
-closing the preview while it has focus returns focus to the picker. The
-preview closes together with the picker.
+selection moves. Press `p` again in either the picker or the preview to
+close it; closing the preview while it has focus returns focus to the
+picker. Press `P` (default keymaps.preview_focus) to move focus between
+the picker and the preview. The preview closes together with the picker.
 
 ==============================================================================
 6. COMMANDS AND API                                    *bufctl-commands*
