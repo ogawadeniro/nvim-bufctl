@@ -129,11 +129,12 @@ function M.collect(pre_winid)
         local is_current = info.windows ~= nil and vim.tbl_contains(info.windows, pre_winid)
 
         -- アイコン決定: 端末 > 無名 > devicons > フォールバック
+        -- 無名バッファ (No Name) は no_name アイコン (デフォルト 󱪟) を使う
         local icon, icon_hl
         if is_term then
             icon = ico.term
         elseif raw_name == "No Name" then
-            icon = ico.dir
+            icon = ico.no_name
         else
             if dev then
                 local ext = vim.fn.fnamemodify(raw_name, ":e")
@@ -142,20 +143,22 @@ function M.collect(pre_winid)
             icon = icon or ico.file
         end
 
-        -- 未カレント行は先頭に半角スペース1つ、カレント行は current アイコンのみを付ける
-        -- (current の後ろにスペースを入れないことで両者のアイコン位置が揃う)
-        local prefix = is_current and ico.current or " "
-        -- 変更アイコンはバッファ名の末尾に置き、前に区切りスペースを付与する
-        local suffix = is_modified and (" " .. ico.modified) or ""
+        -- 状態 (カレント・変更あり) はアイコンや先頭スペースではなく、
+        -- picker 側で名前の文字スタイル・色として示す
+        local is_nofile = raw_name == "No Name"
 
-        -- 表示行を構築 (extmark 計算のためバイト単位で揃える必要あり)
-        local text = prefix .. icon .. " " .. display_name .. suffix
+        -- 表示行を構築: 左右に半角スペース1つのパディングを付け、
+        -- 左パディングの直後にファイルタイプアイコン、区切りスペース、名前を続ける
+        -- (extmark 計算のためバイト単位で揃える必要あり)
+        local text = " " .. icon .. " " .. display_name .. " "
         longest = math.max(longest, #text)
 
         -- 表示行内のバイト位置 (0始まり。picker の extmark でそのまま使う)
-        local icon_start = #prefix
+        -- 先頭パディングの1バイトの後からアイコンが始まり全行で揃う
+        -- 末尾パディングのスペースはアイコン・名前のどの範囲にも含めない
+        local icon_start = 1
         local icon_end = icon_start + #icon
-        local name_start = icon_start + #icon + 1
+        local name_start = icon_end + 1
         local name_end = name_start + #display_name
 
         table.insert(items, {
@@ -165,6 +168,8 @@ function M.collect(pre_winid)
             is_current = is_current,
             is_modified = is_modified,
             is_term = is_term,
+            -- 無名バッファ判定 (picker のスタイル選択で使う)
+            is_nofile = is_nofile,
             icon = icon,
             icon_hl = icon_hl,
             icon_start = icon_start,

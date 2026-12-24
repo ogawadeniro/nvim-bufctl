@@ -464,7 +464,7 @@ function Picker:_layout()
         if name_end < name_start then
             name_end = name_start
         end
-        -- アイコン末尾は item.icon_end を使い、modified 部分をハイライトに含めない
+        -- アイコン末尾は item.icon_end を使い、後続の区切りスペースを含めない
         local icon_end = math.min(item.icon_end or (icon_start + #item.icon), limit)
         if icon_end < icon_start then
             icon_end = icon_start
@@ -789,7 +789,68 @@ function Picker:_ensure_window(rows, skip_toggle)
     return true
 end
 
--- バッファに行を書き込み、devicon の色を extmark で設定する
+-- 複数のハイライト定義テーブルを nil / 非テーブルを無視して順に上書きマージする
+-- link 指定を含むハイライト設定を、nvim_set_hl に渡せる属性テーブルへ解決する
+-- link 先の属性を取得できれば展開し、link 以外の指定で上書きする
+-- 解決できない場合は従来どおり link を残す (link のみの指定として扱う)
+local function resolve_hl_spec(part)
+    if type(part.link) ~= 'string' then
+        return part
+    end
+    local ok, linked = pcall(vim.api.nvim_get_hl, 0, { name = part.link, link = false })
+    -- 未定義の link 先では空テーブルが返るため、空なら未解決扱いにして link を残す
+    if not ok or type(linked) ~= 'table' or next(linked) == nil then
+        return part
+    end
+    -- link 先の属性をベースにし、nvim_set_hl が受け付けないキーを除く
+    local resolved = {}
+    for k, v in pairs(linked) do
+        if k ~= 'default' and k ~= 'link' then
+            resolved[k] = v
+        end
+    end
+    -- 呼び出し側で指定した属性 (link 以外) を上書きする
+    for k, v in pairs(part) do
+        if k ~= 'link' then
+            resolved[k] = v
+        end
+    end
+    return resolved
+end
+
+-- 複数のハイライト設定をマージする (nil や非テーブルは無視し false 等でも落ちない)
+local function merge_hl_specs(...)
+    local spec = {}
+    for _, part in ipairs({ ... }) do
+        if type(part) == 'table' then
+            spec = vim.tbl_extend('force', spec, resolve_hl_spec(part))
+        end
+    end
+    return spec
+end
+
+-- item の状態から名前用ハイライトグループ名を決定的に組み立てる
+-- ベース (Normal / Term / NoFile) + 属性サフィックス (なし / Current / Modified / CurrentModified)
+-- @param item table: bufinfo.collect() の item
+-- @return string: ハイライトグループ名
+local function name_hl_group(item)
+    local base = 'Normal'
+    if item.is_term then
+        base = 'Term'
+    elseif item.is_nofile then
+        base = 'NoFile'
+    end
+    local suffix = ''
+    if item.is_current then
+        suffix = suffix .. 'Current'
+    end
+    if item.is_modified then
+        suffix = suffix .. 'Modified'
+    end
+    return 'BufCtlName' .. base .. suffix
+end
+
+-- バッファに行を書き込み、devicon の色と名前の状態スタイルを extmark で設定する
 -- @param rows table[]?: _layout() の結果。省略時は都度計算する
 function Picker:_render(rows)
     rows = rows or self:_layout()
@@ -808,9 +869,9 @@ function Picker:_render(rows)
 
     for i, row in ipairs(rows) do
         local item = self.items[i]
-        local name_hl = item.is_term and 'BufCtlTermName' or 'Normal'
-
-        -- ファイル名部分のハイライト (端末は緑色)
+        -- 名前のハイライト: ベース色 (通常/端末/無名) と状態スタイル
+        -- (カレント=下線/変更あり=黄色) を組み合わせて1つのグループにまとめ extmark で付与する
+        local name_hl = name_hl_group(item)
         vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, row.name_start, {
             end_col = row.name_end,
             hl_group = name_hl,
@@ -827,20 +888,30 @@ function Picker:_render(rows)
     end
 end
 
--- matchadd とハイライトグループの定義 (pattern ベースの簡易着色)
+-- 名前用ハイライトグループの定義 (設定変更を反映できるよう毎回 default なしで定義する)
 function Picker:_apply_highlights()
+    -- 古い matchadd が残っていれば掃除する (状態表示は extmark に一本化済み)
     vim.fn.clearmatches(self.winid)
-    -- 無名バッファのみ着色 (名前なし行の見た目を分かりやすくする)
-    vim.fn.matchadd('BufCtlNoFile', '\\vNo Name$', 11, 5)
-    vim.fn.matchadd('BufCtlIndicator', '\\v^▶', 10, 7)
-    vim.fn.matchadd('BufCtlModified', '\\v', 10, 8)
 
-    local hl = config.get().highlights
-    -- デフォルトリンクと各ハイライトグループを定義 (見た目は従来どおり)
-    vim.api.nvim_set_hl(0, 'BufCtlNoFile', { link = hl.nofile.link, default = true })
-    vim.api.nvim_set_hl(0, 'BufCtlIndicator', { fg = hl.indicator.fg, bold = hl.indicator.bold and true or false })
-    vim.api.nvim_set_hl(0, 'BufCtlModified', { fg = hl.modified.fg })
-    vim.api.nvim_set_hl(0, 'BufCtlTermName', { fg = hl.term.fg })
+    local hl = config.get().highlights or {}
+    -- ベース色と属性の組み合わせごとにグループを定義する
+    local bases = {
+        { name = 'Normal', spec = {} },
+        { name = 'Term', spec = hl.term },
+        { name = 'NoFile', spec = hl.nofile },
+    }
+    local suffixes = {
+        { suffix = '', attrs = {} },
+        { suffix = 'Current', attrs = hl.current },
+        { suffix = 'Modified', attrs = hl.modified },
+        { suffix = 'CurrentModified', attrs = merge_hl_specs(hl.current, hl.modified) },
+    }
+    for _, base in ipairs(bases) do
+        for _, attr in ipairs(suffixes) do
+            local spec = merge_hl_specs(base.spec, attr.attrs)
+            vim.api.nvim_set_hl(0, 'BufCtlName' .. base.name .. attr.suffix, spec)
+        end
+    end
 end
 
 -- カーソル非表示 / cursorline / 行頭固定

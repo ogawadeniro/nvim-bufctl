@@ -81,9 +81,23 @@ suite("config.lua", function()
   local cfg = config.get()
   assert_eq(cfg.notifications, true, "デフォルト notifications は true")
   assert_eq(type(cfg.icons), "table", "icons テーブルが存在する")
-  assert_eq(type(cfg.icons.dir), "string", "icons.dir が文字列")
-  assert_eq(type(cfg.icons.current), "string", "icons.current が文字列")
+  assert_eq(type(cfg.icons.no_name), "string", "icons.no_name が文字列")
+  assert_eq(cfg.icons.no_name, "󱪟", "デフォルト icons.no_name は無名バッファ用アイコン")
+  assert_eq(vim.fn.strdisplaywidth(cfg.icons.no_name), 1,
+    "デフォルト icons.no_name の表示幅は1セル")
+  assert_eq(cfg.icons.dir, nil, "デフォルト設定に旧 icons.dir は含まれない")
+  assert_eq(cfg.icons.current, nil, "デフォルト設定に旧 icons.current は含まれない")
+  assert_eq(cfg.icons.modified, nil, "デフォルト設定に旧 icons.modified は含まれない")
   assert_eq(cfg.icons.term, "", "デフォルト icons.term は端末アイコン")
+  assert_eq(type(cfg.icons.file), "string", "icons.file が文字列")
+  assert_eq(type(cfg.highlights), "table", "highlights テーブルが存在する")
+  assert_eq(type(cfg.highlights.current), "table", "highlights.current がテーブル")
+  assert_eq(type(cfg.highlights.modified), "table", "highlights.modified がテーブル")
+  assert_eq(cfg.highlights.modified.fg, "#f9e2af", "デフォルト highlights.modified.fg は黄色")
+  assert_eq(cfg.highlights.modified.bold, nil, "デフォルト highlights.modified に bold は含まれない")
+  assert_eq(type(cfg.highlights.term), "table", "highlights.term がテーブル")
+  assert_eq(type(cfg.highlights.nofile), "table", "highlights.nofile がテーブル")
+  assert_eq(cfg.highlights.indicator, nil, "デフォルト設定に旧 highlights.indicator は含まれない")
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
   assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
@@ -100,10 +114,11 @@ suite("config.lua", function()
   assert_eq(cfg.keymaps.preview_focus, "P", "デフォルト keymaps.preview_focus は P")
   assert_eq(cfg.keymaps.help, "g?", "デフォルト keymaps.help は g?")
 
-  -- setup() によるマージ
-  config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
+  -- setup() によるマージ (no_name の通常指定)
+  config.setup({ icons = { no_name = "N" }, window = { border = "single" } })
   local merged = config.get()
-  assert_eq(merged.icons.dir, "TEST", "setup() で icons.dir を上書きできる")
+  assert_eq(merged.icons.no_name, "N", "setup() で icons.no_name を上書きできる")
+  assert_eq(merged.icons.dir, nil, "no_name 指定時も旧 icons.dir は含まれない")
   assert_eq(merged.icons.file, "", "上書きしていない項目はデフォルトのまま")
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
   assert_eq(merged.window.anchor, false, "上書きしていない window 項目はデフォルトのまま")
@@ -111,7 +126,8 @@ suite("config.lua", function()
   -- setup() の再呼び出しでは前回の上書きを引き継がない
   config.setup({ window = { anchor = "NW" } })
   local re_setup = config.get()
-  assert_eq(re_setup.icons.dir, "󰉋", "再呼び出しで前回の icons.dir 上書きが消える")
+  assert_eq(re_setup.icons.no_name, "󱪟", "再呼び出しで前回の icons.no_name 上書きが消える")
+  assert_eq(re_setup.icons.dir, nil, "再呼び出しでも旧 icons.dir は現れない")
   assert_eq(re_setup.window.border, "rounded", "再呼び出しで前回の window.border 上書きが消える")
   assert_eq(re_setup.window.anchor, "NW", "再呼び出しの今回指定は反映される")
 
@@ -124,7 +140,11 @@ suite("config.lua", function()
   local reset = config.get()
   assert_eq(reset.window.anchor, false, "setup({}) で window.anchor がデフォルトに戻る")
   assert_eq(reset.window.position, "bottom-left", "setup({}) で window.position がデフォルトに戻る")
-  assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
+  assert_eq(reset.icons.no_name, "󱪟", "setup({}) で icons.no_name がデフォルトに戻る")
+  assert_eq(reset.icons.dir, nil, "setup({}) でも旧 icons.dir は現れない")
+  assert_eq(reset.icons.current, nil, "setup({}) でも旧 icons.current は現れない")
+  assert_eq(reset.icons.modified, nil, "setup({}) でも旧 icons.modified は現れない")
+  assert_eq(reset.highlights.indicator, nil, "setup({}) でも旧 highlights.indicator は現れない")
   assert_eq(reset.notifications, true, "setup({}) で notifications が true に戻る")
 end)
 
@@ -493,10 +513,19 @@ suite("devicons と位置情報", function()
   if item_before then
     assert_eq(item_before.icon_hl, nil, "devicons 不在時は icon_hl が nil")
     assert_eq(item_before.icon, "", "devicons 不在時は file アイコンを前後スペースなしで使う")
-    assert_eq(item_before.icon_start, 1, "未カレント行の icon_start が先頭スペース1つの次を指す")
-    assert_eq(item_before.text:sub(1, 1), " ", "未カレント行の先頭に半角スペースが1つ入る")
-    assert_eq(item_before.text:sub(2, 1 + #item_before.icon), item_before.icon, "先頭スペースの直後にアイコンが続く")
-    assert_eq(item_before.name_start, 5, "フォールバック行の name_start が先頭スペース + アイコン + 空白の次を指す")
+    assert_eq(item_before.icon_start, 1, "アイコンは左パディング1スペースの次から始まる")
+    assert_eq(item_before.text:sub(1, item_before.icon_start), " ",
+      "左パディングとして半角スペースが1つ入る")
+    assert_eq(item_before.text:sub(item_before.icon_start + 1, item_before.icon_end), item_before.icon,
+      "左パディングの直後にアイコンが続く")
+    assert_eq(item_before.text, "  mock_file.lua ",
+      "フォールバック行は左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(item_before.name_start, #item_before.icon + 2,
+      "name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(item_before.text:sub(item_before.name_end + 1), " ",
+      "name_end の直後は右パディングのスペースのみ")
+    assert_eq(vim.fn.strdisplaywidth(item_before.text:sub(1, item_before.icon_start)), 1,
+      "フォールバック行のアイコン開始列が1セル")
   end
 
   -- 後から devicons がロードされた状況を模擬する
@@ -510,10 +539,16 @@ suite("devicons と位置情報", function()
   if mock_item then
     assert_eq(mock_item.icon, "X", "後からロードした devicons のアイコンが採用される")
     assert_eq(mock_item.icon_hl, "DevIconMock", "devicons のハイライトが設定される")
-    assert_eq(mock_item.text, " X mock_file.lua", "未カレント行は先頭スペース + アイコン + 空白 + 名前になる")
-    assert_eq(mock_item.icon_start, 1, "未カレント行の icon_start が先頭スペースの次を指す")
-    assert_eq(mock_item.name_start, 3, "name_start が先頭スペース + icon + 空白の次を指す")
+    assert_eq(mock_item.text, " X mock_file.lua ",
+      "未カレント行は左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(mock_item.icon_start, 1, "未カレント行の icon_start が 1 を指す")
+    assert_eq(mock_item.icon_end, 2, "icon_end がファイルタイプアイコンの末尾を指す")
+    assert_eq(mock_item.name_start, 3, "name_start が左パディング + icon + 空白の次を指す")
     assert_eq(mock_item.name_end, 3 + #"mock_file.lua", "name_end が名前の末尾を指す")
+    assert_eq(mock_item.text:sub(mock_item.name_end + 1), " ",
+      "name_end の直後は右パディングのスペースのみ")
+    assert_eq(vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.icon_start)), 1,
+      "未カレント行のアイコン開始列が1セル")
 
     -- Picker:_render が位置情報どおりの extmark を設定するか確認
     local picker = Picker.new()
@@ -526,7 +561,7 @@ suite("devicons と位置情報", function()
     local name_mark, icon_mark
     for _, mark in ipairs(marks) do
       local details = mark[4]
-      if details.hl_group == "Normal" then
+      if details.hl_group == "BufCtlNameNormal" then
         name_mark = { mark[3], details.end_col }
       elseif details.hl_group == "DevIconMock" then
         icon_mark = { mark[3], details.end_col }
@@ -537,16 +572,20 @@ suite("devicons と位置情報", function()
     if name_mark then
       assert_eq(name_mark[1], mock_item.name_start, "ファイル名 extmark の開始位置が name_start と一致する")
       assert_eq(name_mark[2], mock_item.name_end, "ファイル名 extmark の終了位置が name_end と一致する")
+      assert_true(name_mark[1] > 0, "名前 extmark に左パディングが含まれない")
     end
     if icon_mark then
       assert_eq(icon_mark[1], mock_item.icon_start, "アイコン extmark の開始位置が icon_start と一致する")
-      assert_eq(icon_mark[2], mock_item.name_start - 1, "アイコン extmark の終了位置が icon の末尾と一致する")
+      assert_eq(icon_mark[2], mock_item.icon_end, "アイコン extmark の終了位置が icon_end と一致する")
       assert_eq(icon_mark[2], mock_item.icon_start + #mock_item.icon, "アイコン extmark がアイコンのみを覆う")
+      assert_true(icon_mark[1] > 0, "アイコン extmark に左パディングが含まれない")
+      assert_eq(#mock_item.text, mock_item.name_end + 1,
+        "右パディングのスペースは extmark 範囲の外にある")
     end
     vim.api.nvim_buf_delete(picker.bufnr, { force = true })
   end
 
-  -- 変更ありバッファの行: modified がバッファ名の末尾に表示されるか確認
+  -- 変更ありバッファの行: modified アイコンを出さず未編集行と同じレイアウトになるか確認
   local modified_buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_buf_set_name(modified_buf, "modified_file.lua")
   vim.api.nvim_set_option_value("buflisted", true, { buf = modified_buf })
@@ -562,35 +601,35 @@ suite("devicons と位置情報", function()
   assert_true(modified_item ~= nil, "変更ありバッファの item が収集される")
   if modified_item then
     assert_true(modified_item.is_modified, "変更ありバッファは is_modified が true")
-    assert_eq(modified_item.text, " X modified_file.lua ",
-      "変更アイコンがバッファ名の末尾に表示される")
+    assert_eq(modified_item.text, " X modified_file.lua ",
+      "変更ありバッファの text は未編集行と同じ形式になる (modified アイコンなし)")
     assert_eq(modified_item.text:sub(1, modified_item.icon_start), " ",
-      "アイコンの前に先頭スペースだけが入る")
-    assert_eq(modified_item.icon_start, #" ", "icon_start が先頭スペースのバイト長と一致する")
+      "アイコンの前に左パディングのスペースが1つ入る")
+    assert_eq(modified_item.icon_start, 1, "icon_start が左パディングの次 (1) を指す")
     assert_eq(modified_item.icon_end, modified_item.icon_start + #"X",
-      "icon_end がファイル種別アイコンの末尾を指し modified を含まない")
+      "icon_end がファイル種別アイコンの末尾を指す")
     assert_eq(modified_item.text:sub(modified_item.icon_end + 1, modified_item.name_start), " ",
       "アイコンとバッファ名の間は区切りスペースだけになる")
     assert_eq(modified_item.name_start, modified_item.icon_end + 1,
       "name_start がアイコン + 空白の次を指す")
     assert_eq(modified_item.text:sub(modified_item.name_start + 1, modified_item.name_end), "modified_file.lua",
       "name_start〜name_end がバッファ名と一致する")
-    assert_eq(modified_item.text:sub(modified_item.name_end + 1), " ",
-      "name_end の直後がスペース + modified アイコンになる")
+    assert_eq(modified_item.text:sub(modified_item.name_end + 1), " ",
+      "name_end の直後は右パディングのスペースのみ")
+    assert_eq(#modified_item.text, modified_item.name_end + 1,
+      "右パディングのスペース1つ分だけ名前の後ろがある")
+    assert_eq(vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.icon_start)), 1,
+      "変更ありバッファ行のアイコン開始列が1セル")
     if mock_item then
-      assert_eq(modified_item.icon_start, mock_item.icon_start,
-        "modified 有無に関わらず同じ prefix の icon_start が揃う")
-      assert_eq(modified_item.name_start, mock_item.name_start,
-        "modified 有無に関わらず同じ prefix の name_start が揃う")
       local mock_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
-      assert_eq(mock_col, vim.fn.strdisplaywidth(" X "),
-        "未カレント行の名前の直前までが先頭スペース + アイコン + 空白分のセル")
+      assert_eq(mock_col, 3,
+        "未カレント行の名前の直前までが左パディング + アイコン + 空白分の3セル")
     end
     local modified_col = vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.name_start))
-    assert_eq(modified_col, vim.fn.strdisplaywidth(" X "),
-      "変更ありバッファ行の名前の直前までが先頭スペース + アイコン + 空白分のセル")
+    assert_eq(modified_col, 3,
+      "変更ありバッファ行の名前の直前までが左パディング + アイコン + 空白分の3セル")
 
-    -- devicon の extmark がファイル種別アイコンのみを覆い modified 部分を含まないことを確認
+    -- devicon の extmark がファイル種別アイコンのみを覆い先頭スペースやバッファ名を含まないことを確認
     local mod_picker = Picker.new()
     mod_picker.bufnr = vim.api.nvim_create_buf(false, true)
     mod_picker.items = { modified_item }
@@ -614,7 +653,10 @@ suite("devicons と位置情報", function()
       assert_eq(mod_icon_mark[2], modified_item.name_start - 1,
         "アイコン extmark の終了位置がアイコンとバッファ名の間のスペース手前まで")
       assert_eq(modified_item.text:sub(mod_icon_mark[2] + 1, modified_item.name_end), " modified_file.lua",
-        "アイコン extmark がバッファ名や末尾の modified 部分を含まない")
+        "アイコン extmark が区切りスペースやバッファ名を含まない")
+      assert_true(mod_icon_mark[1] > 0, "アイコン extmark に左パディングが含まれない")
+      assert_eq(mod_icon_mark[2], modified_item.icon_end,
+        "末尾パディングはアイコン extmark の範囲外")
     end
     vim.api.nvim_buf_delete(mod_picker.bufnr, { force = true })
   end
@@ -633,12 +675,18 @@ suite("devicons と位置情報", function()
   end
   assert_true(term_item ~= nil, "端末バッファの item が収集される")
   if term_item then
-    assert_eq(term_item.text, "  zsh", "端末行の text が 先頭スペース + アイコン + 空白 + 名前になる")
-    assert_eq(term_item.icon_start, 1, "端末行の icon_start が先頭スペースの次を指す")
-    assert_eq(term_item.name_start, 5, "端末行の name_start が 先頭スペース 1 + アイコン 3 + 空白 1 を指す")
+    assert_eq(term_item.text, "  zsh ",
+      "端末行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(term_item.icon_start, 1, "端末行の icon_start が 1 を指す")
+    assert_eq(term_item.name_start, #term_item.icon + 2,
+      "端末行の name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(term_item.text:sub(term_item.name_end + 1), " ",
+      "端末行の name_end の直後は右パディングのスペースのみ")
     -- 名前の直前まで (区切りスペースを含む) の表示幅で比較し、他行と揃っているか確認する
     local term_col = vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.name_start))
     assert_eq(term_col, 3, "端末行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.icon_start)), 1,
+      "端末行のアイコン開始列が1セル")
     if mock_item then
       local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
       assert_eq(term_col, file_col, "端末行と devicons 行の名前開始位置が揃う")
@@ -662,12 +710,20 @@ suite("devicons と位置情報", function()
   end
   assert_true(noname_item ~= nil, "No Name バッファの item が収集される")
   if noname_item then
-    assert_eq(noname_item.icon, "󰉋", "No Name 行は dir アイコンを前後スペースなしで使う")
-    assert_eq(noname_item.text, " 󰉋 No Name", "No Name 行の text が 先頭スペース + アイコン + 空白 + 名前になる")
-    assert_eq(noname_item.icon_start, 1, "No Name 行の icon_start が先頭スペースの次を指す")
-    assert_eq(noname_item.name_start, 6, "No Name 行の name_start が 先頭スペース 1 + アイコン 4 + 空白 1 を指す")
+    assert_eq(noname_item.icon, "󱪟", "No Name 行は no_name アイコンを前後スペースなしで使う")
+    assert_eq(vim.fn.strdisplaywidth(noname_item.icon), 1, "No Name 行のアイコン表示幅は1セル")
+    assert_eq(noname_item.text, " 󱪟 No Name ",
+      "No Name 行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_true(noname_item.is_nofile, "No Name 行は is_nofile が true")
+    assert_eq(noname_item.icon_start, 1, "No Name 行の icon_start が 1 を指す")
+    assert_eq(noname_item.name_start, #noname_item.icon + 2,
+      "No Name 行の name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(noname_item.text:sub(noname_item.name_end + 1), " ",
+      "No Name 行の name_end の直後は右パディングのスペースのみ")
     local noname_col = vim.fn.strdisplaywidth(noname_item.text:sub(1, noname_item.name_start))
     assert_eq(noname_col, 3, "No Name 行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(noname_item.text:sub(1, noname_item.icon_start)), 1,
+      "No Name 行のアイコン開始列が1セル")
     if mock_item then
       local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start))
       assert_eq(noname_col, file_col, "No Name 行と devicons 行の名前開始位置が揃う")
@@ -679,7 +735,7 @@ suite("devicons と位置情報", function()
     if modified_item then
       local modified_col = vim.fn.strdisplaywidth(modified_item.text:sub(1, modified_item.name_start))
       assert_eq(modified_col, noname_col,
-        "変更ありバッファ行も modified なし行と同じ名前開始位置になる")
+        "変更ありバッファ行も未編集行と同じ名前開始位置になる")
     end
   end
   vim.api.nvim_buf_delete(noname_buf, { force = true })
@@ -694,9 +750,9 @@ suite("devicons と位置情報", function()
 end)
 
 ----------------------------------------------------------------------
--- アイコンの余白付与 (current / modified / カスタムアイコン)
+-- 行レイアウト (アイコン先頭揃え / カスタムアイコン)
 ----------------------------------------------------------------------
-suite("アイコンの余白付与", function()
+suite("行レイアウトとカスタムアイコン", function()
   local config = require("bufctl.config")
   local orig_devicons = package.loaded["nvim-web-devicons"]
   package.loaded["nvim-web-devicons"] = {
@@ -729,62 +785,122 @@ suite("アイコンの余白付与", function()
   vim.api.nvim_buf_set_name(other_buf, "other_file.lua")
   vim.api.nvim_set_option_value("buflisted", true, { buf = other_buf })
 
+  -- 全組み合わせのアイコン開始列を検証するため、4状態の item を集める
   local current_item = collect_item(current_buf)
   local other_item = collect_item(other_buf)
   assert_true(current_item ~= nil, "カレントバッファの item が収集される")
   assert_true(other_item ~= nil, "非カレントバッファの item が収集される")
   if current_item then
     assert_true(current_item.is_current, "カレントバッファは is_current が true")
-    assert_eq(current_item.text, "▶X current_file.lua", "カレント行の text が current アイコン + バッファアイコン + 空白 + 名前になる")
-    assert_eq(current_item.icon_start, 3, "カレント行の icon_start が current アイコンのバイト長と一致する")
-    assert_eq(current_item.name_start, 5, "カレント行の name_start が current 3 + アイコン 1 + 空白 1 を指す")
+    assert_eq(current_item.text, " X current_file.lua ",
+      "カレント未編集行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(current_item.icon_start, 1, "カレント行の icon_start が 1 を指す")
+    assert_eq(current_item.icon_end, current_item.icon_start + #"X", "icon_end がアイコンの末尾を指す")
+    assert_eq(current_item.name_start, 3,
+      "カレント行の name_start が左パディング 1 + アイコン 1 + 空白 1 の次を指す")
+    assert_eq(current_item.text:sub(current_item.name_end + 1), " ",
+      "カレント行の name_end の直後は右パディングのスペースのみ")
     local current_col = vim.fn.strdisplaywidth(current_item.text:sub(1, current_item.name_start))
     assert_eq(current_col, 3, "カレント行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(current_item.text:sub(1, current_item.icon_start)), 1,
+      "カレント行のアイコン開始列が1セル")
     if other_item then
-      assert_eq(other_item.text, " X other_file.lua", "非カレント行は先頭スペース1つ + アイコン + 空白 + 名前になる")
-      assert_eq(other_item.icon_start, 1, "非カレント行の icon_start が先頭スペースの次を指す")
+      assert_eq(other_item.text, " X other_file.lua ",
+        "未カレント未編集行は 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
+      assert_eq(other_item.text, current_item.text:gsub("current_file", "other_file"),
+        "カレント/未カレントで表示レイアウトが同一になる")
+      assert_eq(other_item.icon_start, 1, "非カレント行の icon_start が 1 を指す")
+      assert_eq(other_item.icon_end, other_item.icon_start + #"X", "icon_end がアイコンの末尾を指す")
+      assert_eq(other_item.name_start, 3,
+        "非カレント行の name_start が左パディング 1 + アイコン 1 + 空白 1 の次を指す")
+      assert_eq(other_item.text:sub(other_item.name_end + 1), " ",
+        "非カレント行の name_end の直後は右パディングのスペースのみ")
       local other_col = vim.fn.strdisplaywidth(other_item.text:sub(1, other_item.name_start))
       assert_eq(other_col, 3, "非カレント行の名前の直前までが 3 セル")
-      assert_eq(current_col, other_col, "カレント行と非カレント行のアイコン位置が揃う")
-      assert_eq(other_item.text:find("  ", 1, true), nil, "非カレント行に余白が二重に入らない")
+      assert_eq(current_col, other_col, "カレント行と非カレント行の名前開始位置が揃う")
+      assert_eq(vim.fn.strdisplaywidth(other_item.text:sub(1, other_item.icon_start)), 1,
+        "非カレント行のアイコン開始列が1セル")
+      assert_eq(other_item.text:sub(1, other_item.icon_start), " ",
+        "非カレント未編集行のアイコン前に左パディングのスペースが1つ入る")
     end
   end
 
-  -- カレントかつ変更ありの行: バッファ名の末尾に modified が入るか確認
+  -- 未カレントかつ変更あり: 表示テキストは未編集行と同じで位置も変わらない
+  vim.api.nvim_set_option_value("modified", true, { buf = other_buf })
+  local other_modified = collect_item(other_buf)
+  assert_true(other_modified ~= nil, "未カレントかつ変更ありバッファの item が収集される")
+  if other_modified then
+    assert_true(other_modified.is_modified, "未カレントかつ変更ありの状態が反映される")
+    assert_eq(other_modified.text, " X other_file.lua ",
+      "未カレント編集済み行は modified アイコンを出さず未カレント未編集行と同じ text になる")
+    assert_eq(other_modified.text:sub(1, other_modified.icon_start), " ",
+      "未カレント編集済み行のアイコン前に左パディングのスペースが1つ入る")
+    assert_eq(other_modified.icon_start, 1,
+      "未カレント編集済み行の icon_start が 1 を指す")
+    assert_eq(other_modified.icon_end, other_modified.icon_start + #"X",
+      "icon_end がファイル種別アイコンの末尾を指す")
+    assert_eq(other_modified.text:sub(other_modified.icon_end + 1, other_modified.name_start), " ",
+      "アイコンとバッファ名の間は区切りスペースだけになる")
+    assert_eq(other_modified.name_start, other_modified.icon_end + 1,
+      "name_start がアイコン + 空白の次を指す")
+    assert_eq(other_modified.text:sub(other_modified.name_start + 1, other_modified.name_end),
+      "other_file.lua", "name_start〜name_end がバッファ名と一致する")
+    assert_eq(other_modified.text:sub(other_modified.name_end + 1), " ",
+      "未カレント編集済み行の name_end の直後は右パディングのスペースのみ")
+    local other_modified_col = vim.fn.strdisplaywidth(
+      other_modified.text:sub(1, other_modified.name_start))
+    assert_eq(other_modified_col, 3, "未カレント編集済み行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(other_modified.text:sub(1, other_modified.icon_start)), 1,
+      "未カレント編集済み行のアイコン開始列が1セル")
+  end
+
+  -- カレントかつ変更あり: 表示テキストはカレント未編集行と同じで位置も変わらない
   vim.api.nvim_set_option_value("modified", true, { buf = current_buf })
   local current_modified = collect_item(current_buf)
   assert_true(current_modified ~= nil, "カレントかつ変更ありバッファの item が収集される")
   if current_modified then
     assert_true(current_modified.is_current and current_modified.is_modified, "カレントかつ変更ありの状態が反映される")
-    assert_eq(current_modified.text, "▶X current_file.lua ",
-      "カレント行ではバッファ名の末尾に modified アイコンが入る")
-    assert_eq(current_modified.text:sub(1, current_modified.icon_start), "▶",
-      "ファイル種別アイコンの前に current アイコンだけが入る")
-    assert_eq(current_modified.icon_start, current_item and current_item.icon_start or #"▶",
-      "modified があっても icon_start は current アイコンの直後で揃う")
+    assert_eq(current_modified.text, " X current_file.lua ",
+      "カレント編集済み行は modified アイコンを出さずカレント未編集行と同じ text になる")
+    assert_eq(current_modified.text:sub(2, 2), "X",
+      "カレント編集済み行の左パディング直後はファイル種別アイコンになる")
+    assert_eq(current_modified.text:sub(3, 3), " ",
+      "カレント編集済み行のアイコン直後は区切りスペースになる")
+    assert_eq(current_modified.icon_start, 1,
+      "カレント編集済み行の icon_start が 1 を指す")
     assert_eq(current_modified.icon_end, current_modified.icon_start + #"X",
-      "icon_end がファイル種別アイコンの末尾を指し modified を含まない")
+      "icon_end がファイル種別アイコンの末尾を指す")
     assert_eq(current_modified.text:sub(current_modified.icon_end + 1, current_modified.name_start), " ",
       "アイコンとバッファ名の間は区切りスペースだけになる")
     assert_eq(current_modified.name_start, current_modified.icon_end + 1,
-      "name_start が current + アイコン + 空白の次を指す")
-    if current_item then
-      assert_eq(current_modified.name_start, current_item.name_start,
-        "modified があっても name_start は modified なしと同じ位置を指す")
-    end
+      "name_start がアイコン + 空白の次を指す")
     assert_eq(current_modified.text:sub(current_modified.name_start + 1, current_modified.name_end),
       "current_file.lua", "name_start〜name_end がバッファ名と一致する")
-    assert_eq(current_modified.text:sub(current_modified.name_end + 1), " ",
-      "name_end の直後がスペース + modified アイコンになる")
+    assert_eq(current_modified.text:sub(current_modified.name_end + 1), " ",
+      "カレント編集済み行の name_end の直後は右パディングのスペースのみ")
     local current_modified_col = vim.fn.strdisplaywidth(
       current_modified.text:sub(1, current_modified.name_start))
-    assert_eq(current_modified_col, vim.fn.strdisplaywidth("▶X "),
-      "カレントかつ変更あり行の名前の直前までが current + アイコン + 空白分のセル")
-    assert_eq(current_modified.text:find("  ", 1, true), nil, "カレント行に余白が二重に入らない")
+    assert_eq(current_modified_col, 3, "カレント編集済み行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(
+      current_modified.text:sub(1, current_modified.icon_start)), 1,
+      "カレント編集済み行のアイコン開始列が1セル")
+  end
+
+  -- 全組み合わせでファイルタイプアイコンの開始列が揃う
+  if current_item and other_item and other_modified and current_modified then
+    local expected_icon_col = 1
+    for _, item in ipairs({ current_item, other_item, other_modified, current_modified }) do
+      assert_eq(vim.fn.strdisplaywidth(item.text:sub(1, item.icon_start)), expected_icon_col,
+        "カレント/編集済みの全組み合わせでファイルタイプアイコン列が1セルに揃う")
+    end
+    for _, item in ipairs({ current_item, other_item, other_modified, current_modified }) do
+      assert_eq(vim.fn.strdisplaywidth(item.text:sub(1, item.name_start)), 3,
+        "カレント/編集済みの全組み合わせでバッファ名開始列が3セルに揃う")
+    end
   end
 
   -- カスタムアイコン: 前後スペースを含めない指定がそのまま使われるか確認
-  config.setup({ icons = { dir = "D", term = "T", file = "F", current = "C", modified = "M" } })
+  config.setup({ icons = { no_name = "D", term = "T", file = "F" } })
 
   local custom_buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_option_value("buflisted", true, { buf = custom_buf })
@@ -794,20 +910,21 @@ suite("アイコンの余白付与", function()
   local custom_item = collect_item(custom_buf)
   assert_true(custom_item ~= nil, "カスタムアイコンの No Name バッファが収集される")
   if custom_item then
-    assert_eq(custom_item.icon, "D", "dir アイコンを前後スペースなしでそのまま使う")
-    assert_eq(custom_item.text, "CD No Name M", "カスタムアイコンに余白が二重に付与されない")
-    assert_eq(custom_item.icon, "D", "カスタム行でもファイル種別アイコンの位置は変わらない")
-    assert_eq(custom_item.icon_start, 1, "カスタム行の icon_start が current アイコンのバイト長と一致する")
+    assert_eq(custom_item.icon, "D", "no_name アイコンを前後スペースなしでそのまま使う")
+    assert_eq(custom_item.text, " D No Name ",
+      "左パディング + no_name アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(custom_item.icon_start, 1, "カスタム行の icon_start が 1 を指す")
     assert_eq(custom_item.icon_end, 2, "カスタム行の icon_end がファイル種別アイコンの末尾を指す")
-    assert_eq(custom_item.name_start, 3, "カスタム行の name_start が current + アイコン + 空白の次を指す")
+    assert_eq(custom_item.name_start, 3,
+      "カスタム行の name_start が左パディング + アイコン + 空白の次を指す")
     assert_eq(custom_item.text:sub(custom_item.name_start + 1, custom_item.name_end), "No Name",
       "カスタム行の name_start〜name_end がバッファ名と一致する")
-    assert_eq(custom_item.text:sub(custom_item.name_end + 1), " M",
-      "カスタム行の name_end の直後がスペース + modified アイコンになる")
+    assert_eq(custom_item.text:sub(custom_item.name_end + 1), " ",
+      "カスタム行の name_end の直後は右パディングのスペースのみ")
     local custom_col = vim.fn.strdisplaywidth(custom_item.text:sub(1, custom_item.name_start))
-    assert_eq(custom_col, vim.fn.strdisplaywidth("CD "),
-      "カスタム行の名前の直前までが current + アイコン + 空白分のセル")
-    assert_eq(custom_item.text:find("  ", 1, true), nil, "カスタム行に余白が二重に入らない")
+    assert_eq(custom_col, 3, "カスタム行の名前の直前までが 3 セル")
+    assert_eq(vim.fn.strdisplaywidth(custom_item.text:sub(1, custom_item.icon_start)), 1,
+      "カスタム行のアイコン開始列が1セル")
   end
 
   local custom_term_buf = vim.api.nvim_create_buf(true, false)
@@ -817,11 +934,15 @@ suite("アイコンの余白付与", function()
   assert_true(custom_term_item ~= nil, "カスタムアイコンの端末バッファが収集される")
   if custom_term_item then
     assert_eq(custom_term_item.icon, "T", "term アイコンを前後スペースなしでそのまま使う")
-    assert_eq(custom_term_item.text, " T sh", "未カレントのカスタム端末行は先頭スペース1つで余白も二重にならない")
-    assert_eq(custom_term_item.icon_start, 1, "カスタム端末行の icon_start が先頭スペースの次を指す")
-    assert_eq(custom_term_item.name_start, 3, "カスタム端末行の name_start が先頭スペース + アイコン + 空白の次を指す")
+    assert_eq(custom_term_item.text, " T sh ",
+      "未カレントのカスタム端末行は 左パディング + term アイコン + 空白 + 名前 + 右パディングになる")
+    assert_eq(custom_term_item.icon_start, 1, "カスタム端末行の icon_start が 1 を指す")
+    assert_eq(custom_term_item.name_start, 3,
+      "カスタム端末行の name_start が左パディング + アイコン + 空白の次を指す")
+    assert_eq(custom_term_item.text:sub(custom_term_item.name_end + 1), " ",
+      "カスタム端末行の name_end の直後は右パディングのスペースのみ")
     local custom_term_col = vim.fn.strdisplaywidth(custom_term_item.text:sub(1, custom_term_item.name_start))
-    assert_eq(custom_term_col, vim.fn.strdisplaywidth(" T "), "カスタム端末行の名前の直前までが 3 セル")
+    assert_eq(custom_term_col, 3, "カスタム端末行の名前の直前までが 3 セル")
   end
 
   -- 後始末: 設定・バッファ・キャッシュを元に戻す
@@ -830,10 +951,426 @@ suite("アイコンの余白付与", function()
   vim.api.nvim_buf_delete(custom_buf, { force = true })
   vim.api.nvim_buf_delete(other_buf, { force = true })
   vim.api.nvim_buf_delete(current_buf, { force = true })
-  config.setup({ icons = { dir = "󰉋", term = "", file = "", current = "▶", modified = "" } })
+  config.setup({})
   package.loaded["nvim-web-devicons"] = orig_devicons
   package.loaded["bufctl.bufinfo"] = nil
   require("bufctl.bufinfo")
+end)
+
+----------------------------------------------------------------------
+-- 名前ハイライトグループの定義 (状態の組み合わせ)
+----------------------------------------------------------------------
+suite("名前ハイライトグループの定義", function()
+  local config = require("bufctl.config")
+  local Picker = require("bufctl.picker")
+
+  -- clearmatches の検証用に一時フロートウィンドウを開く
+  local orig_win = vim.api.nvim_get_current_win()
+  local test_buf = vim.api.nvim_create_buf(false, true)
+  local test_win = vim.api.nvim_open_win(test_buf, true, {
+    relative = "editor",
+    row = 1,
+    col = 1,
+    width = 40,
+    height = 3,
+    style = "minimal",
+  })
+  local picker = Picker.new()
+  picker.winid = test_win
+  picker.bufnr = test_buf
+
+  -- グループの属性を検証する (fg は数値、bold/underline は真偽値)
+  local function assert_group(name, expected, label)
+    local spec = vim.api.nvim_get_hl(0, { name = name })
+    assert_eq(spec.fg, expected.fg, label .. ": " .. name .. " の fg が一致する")
+    assert_eq(spec.bold == true, expected.bold == true, label .. ": " .. name .. " の bold が一致する")
+    assert_eq(spec.underline == true, expected.underline == true,
+      label .. ": " .. name .. " の underline が一致する")
+  end
+
+  -- デフォルト設定: 12 通りの組み合わせが仕様どおりの属性になる
+  config.setup({})
+  -- 古い matchadd が残っていても掃除されることを確認する
+  vim.fn.matchadd('Search', '^\\Vtest', 10, 7)
+  picker:_apply_highlights()
+  assert_eq(#vim.fn.getmatches(test_win), 0, "旧 matchadd がすべて掃除される")
+
+  local term_fg = 0xa6e3a1
+  local nofile_fg = 0x6c7086
+  local modified_fg = 0xf9e2af
+  local normal = { fg = nil, bold = false, underline = false }
+  local current = { fg = nil, bold = false, underline = true }
+  local modified = { fg = modified_fg, bold = false, underline = false }
+  local current_modified = { fg = modified_fg, bold = false, underline = true }
+  local cases = {
+    { "BufCtlNameNormal", normal },
+    { "BufCtlNameNormalCurrent", current },
+    { "BufCtlNameNormalModified", modified },
+    { "BufCtlNameNormalCurrentModified", current_modified },
+    { "BufCtlNameTerm", { fg = term_fg, bold = false, underline = false } },
+    { "BufCtlNameTermCurrent", { fg = term_fg, bold = false, underline = true } },
+    { "BufCtlNameTermModified", { fg = modified_fg, bold = false, underline = false } },
+    { "BufCtlNameTermCurrentModified", { fg = modified_fg, bold = false, underline = true } },
+    { "BufCtlNameNoFile", { fg = nofile_fg, bold = false, underline = false } },
+    { "BufCtlNameNoFileCurrent", { fg = nofile_fg, bold = false, underline = true } },
+    { "BufCtlNameNoFileModified", { fg = modified_fg, bold = false, underline = false } },
+    { "BufCtlNameNoFileCurrentModified", { fg = modified_fg, bold = false, underline = true } },
+  }
+  for _, case in ipairs(cases) do
+    assert_group(case[1], case[2], "デフォルト")
+  end
+
+  -- カスタム highlights 設定が各グループに反映される
+  config.setup({
+    highlights = {
+      current = { italic = true },
+      modified = { fg = '#abcdef' },
+      term = { fg = '#112233' },
+      nofile = { fg = '#445566' },
+    },
+  })
+  picker:_apply_highlights()
+  local term = vim.api.nvim_get_hl(0, { name = 'BufCtlNameTerm' })
+  assert_eq(term.fg, 0x112233, "カスタム term 色が端末グループに反映される")
+  local term_mod = vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermModified' })
+  assert_eq(term_mod.fg, 0xabcdef, "カスタム modified 色が端末ベースより優先して反映される")
+  assert_eq(term_mod.bold == true, false, "デフォルトの modified に bold は付かない")
+  local term_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermCurrent' })
+  assert_eq(term_current.fg, 0x112233, "カレント端末は term 色のまま")
+  assert_eq(term_current.italic == true, true, "カスタム current の italic が端末グループに反映される")
+  local nofile_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrent' })
+  assert_eq(nofile_current.fg, 0x445566, "カスタム nofile 色が無名グループに反映される")
+  assert_eq(nofile_current.italic == true, true, "current のスタイルが無名グループにも加算される")
+  local normal_current_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormalCurrentModified' })
+  assert_eq(normal_current_modified.fg, 0xabcdef, "current+modified で modified の色が反映される")
+  assert_eq(normal_current_modified.italic == true, true, "current+modified で両方の属性が加算される")
+  assert_eq(normal_current_modified.underline == true, true,
+    "指定しなかった属性はデフォルト設定から引き継がれる")
+
+  -- link 指定: リンク先の色を解決した上で current/modified の属性とマージされる
+  config.setup({
+    highlights = {
+      nofile = { link = 'Statement' },
+      current = { underline = true },
+      modified = { fg = '#f9e2af' },
+    },
+  })
+  local ok_link = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_link, "nofile に link を指定してエラーにならない")
+  local statement = vim.api.nvim_get_hl(0, { name = 'Statement', link = false })
+  local linked_nofile_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrent' })
+  assert_eq(linked_nofile_current.fg, statement.fg,
+    "link 先 (Statement) の fg が無名カレントグループに反映される")
+  assert_eq(linked_nofile_current.underline == true, true,
+    "link 指定でも current の下線が無名カレントグループに反映される")
+  local linked_nofile_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileModified' })
+  assert_eq(linked_nofile_modified.fg, 0xf9e2af,
+    "link 先の fg より modified の黄色 fg が優先される")
+  local linked_nofile_current_modified =
+    vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrentModified' })
+  assert_eq(linked_nofile_current_modified.fg, 0xf9e2af,
+    "link 先の fg より modified の黄色 fg が優先される (current+modified)")
+  assert_eq(linked_nofile_current_modified.underline == true, true,
+    "link 指定でも current+modified の下線が反映される")
+
+  -- current 側の link 指定もリンク先属性と modified 属性がマージされる
+  config.setup({
+    highlights = {
+      current = { link = 'Search' },
+      modified = { fg = '#f9e2af' },
+      term = { fg = '#a6e3a1' },
+    },
+  })
+  local ok_current_link = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_current_link, "current に link を指定してエラーにならない")
+  local search = vim.api.nvim_get_hl(0, { name = 'Search', link = false })
+  local linked_term_current_modified =
+    vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermCurrentModified' })
+  assert_eq(linked_term_current_modified.bg, search.bg,
+    "current の link 先 (Search) の bg が端末グループに反映される")
+  assert_eq(linked_term_current_modified.fg, 0xf9e2af,
+    "modified の黄色 fg が current の link 先や term の fg より優先される")
+
+  -- link 先が未定義の場合でも link を維持してエラーにならない
+  config.setup({
+    highlights = {
+      nofile = { link = 'BufCtlUndefinedHighlightGroup' },
+      current = { underline = true },
+      modified = { fg = '#f9e2af' },
+    },
+  })
+  local ok_missing_link = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_missing_link, "未定義の link 先を指定してもエラーにならない")
+  local missing_nofile = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFile' })
+  assert_eq(missing_nofile.link, "BufCtlUndefinedHighlightGroup",
+    "未定義の link 先では link が維持される")
+  local missing_nofile_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrent' })
+  assert_eq(missing_nofile_current.link, "BufCtlUndefinedHighlightGroup",
+    "未定義の link 先でも current 付きグループに link が維持される")
+  assert_eq(missing_nofile_current.underline == true, true,
+    "未定義の link 先でも current の下線は保持される")
+  local missing_nofile_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileModified' })
+  assert_eq(missing_nofile_modified.fg, 0xf9e2af,
+    "未定義の link 先でも modified の色は保持される")
+
+  -- false / 非テーブルの指定でも落ちずにデフォルト相当へフォールバックする
+  config.setup({
+    highlights = {
+      current = false,
+      modified = 'invalid',
+      nofile = false,
+    },
+  })
+  local ok_invalid = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_invalid, "false や非テーブルの highlights 指定でもエラーにならない")
+  local invalid_normal = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormal' })
+  assert_eq(invalid_normal.underline == true, false,
+    "false を渡した current は属性なしとして扱われる")
+  local invalid_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormalModified' })
+  assert_eq(invalid_modified.fg == 0xf9e2af, false,
+    "非テーブルの modified は無視され黄色 fg が付かない")
+
+  -- 後始末: 設定・ウィンドウ・バッファを元に戻す
+  vim.api.nvim_win_close(test_win, true)
+  vim.api.nvim_buf_delete(test_buf, { force = true })
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.api.nvim_set_current_win(orig_win)
+  end
+  config.setup({})
+end)
+
+----------------------------------------------------------------------
+-- バッファ名の状態ハイライト (下線 / 変更あり黄色 / 無名グレー / 端末緑)
+----------------------------------------------------------------------
+suite("バッファ名のハイライト", function()
+  local config = require("bufctl.config")
+  local Picker = require("bufctl.picker")
+
+  config.setup({})
+
+  local orig_win = vim.api.nvim_get_current_win()
+
+  -- 表示行と位置情報を持つ item を作る (左右に半角スペース1つのパディング付き)
+  local function make_item(name, icon, icon_hl, opts)
+    opts = opts or {}
+    local text = " " .. icon .. " " .. name .. " "
+    local icon_start = 1
+    local icon_end = icon_start + #icon
+    local name_start = icon_end + 1
+    return {
+      bufnr = -1,
+      name = name,
+      text = text,
+      is_current = opts.is_current == true,
+      is_modified = opts.is_modified == true,
+      is_term = opts.is_term == true,
+      is_nofile = opts.is_nofile == true,
+      icon = icon,
+      icon_hl = icon_hl,
+      icon_start = icon_start,
+      icon_end = icon_end,
+      name_start = name_start,
+      name_end = name_start + #name,
+    }
+  end
+
+  local items = {
+    make_item("normal.lua", "X", "DevIconMock", {}),
+    make_item("current.lua", "X", "DevIconMock", { is_current = true }),
+    make_item("modified.lua", "X", "DevIconMock", { is_modified = true }),
+    make_item("both.lua", "X", "DevIconMock", { is_current = true, is_modified = true }),
+    make_item("zsh", "", nil, { is_term = true }),
+    make_item("sh", "", nil, { is_term = true, is_modified = true }),
+    make_item("fish", "", nil, { is_term = true, is_current = true }),
+    make_item("No Name", "󱪟", "DevIconMock", { is_nofile = true }),
+    make_item("No Name", "󱪟", "DevIconMock", { is_nofile = true, is_current = true }),
+    make_item("No Name", "󱪟", "DevIconMock", { is_nofile = true, is_modified = true }),
+    make_item("日本語ファイル名.lua", "X", "DevIconMock", {}),
+    make_item("No Name", "󱪟", "DevIconMock",
+      { is_nofile = true, is_current = true, is_modified = true }),
+  }
+
+  local picker = Picker.new()
+  picker.bufnr = vim.api.nvim_create_buf(false, true)
+  picker.winid = vim.api.nvim_open_win(picker.bufnr, false, {
+    relative = "editor",
+    row = 1,
+    col = 1,
+    width = 40,
+    height = 6,
+    style = "minimal",
+  })
+  picker.items = items
+  picker:_apply_highlights()
+  picker:_render()
+
+  local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
+  local marks_by_row = {}
+  for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(picker.bufnr, ns, 0, -1, { details = true })) do
+    local row = mark[2]
+    marks_by_row[row] = marks_by_row[row] or {}
+    table.insert(marks_by_row[row], {
+      start_col = mark[3],
+      end_col = mark[4].end_col,
+      hl_group = mark[4].hl_group,
+    })
+  end
+
+  local function find_mark(row, hl_group)
+    for _, m in ipairs(marks_by_row[row] or {}) do
+      if m.hl_group == hl_group then
+        return m
+      end
+    end
+    return nil
+  end
+
+  local green = 0xa6e3a1
+  local gray = 0x6c7086
+  local yellow = 0xf9e2af
+
+  -- 名前 extmark の hl_group と、そのグループの実属性を検証する
+  local expected_name_hl = {
+    { index = 1, hl = "BufCtlNameNormal", fg = nil, bold = false, underline = false,
+      label = "通常バッファ" },
+    { index = 2, hl = "BufCtlNameNormalCurrent", fg = nil, bold = false, underline = true,
+      label = "カレントバッファ" },
+    { index = 3, hl = "BufCtlNameNormalModified", fg = yellow, bold = false, underline = false,
+      label = "変更ありバッファ" },
+    { index = 4, hl = "BufCtlNameNormalCurrentModified", fg = yellow, bold = false, underline = true,
+      label = "カレントかつ変更ありバッファ" },
+    { index = 5, hl = "BufCtlNameTerm", fg = green, bold = false, underline = false,
+      label = "端末バッファ" },
+    { index = 6, hl = "BufCtlNameTermModified", fg = yellow, bold = false, underline = false,
+      label = "変更あり端末バッファ" },
+    { index = 7, hl = "BufCtlNameTermCurrent", fg = green, bold = false, underline = true,
+      label = "カレント端末バッファ" },
+    { index = 8, hl = "BufCtlNameNoFile", fg = gray, bold = false, underline = false,
+      label = "無名バッファ" },
+    { index = 9, hl = "BufCtlNameNoFileCurrent", fg = gray, bold = false, underline = true,
+      label = "カレント無名バッファ" },
+    { index = 10, hl = "BufCtlNameNoFileModified", fg = yellow, bold = false, underline = false,
+      label = "変更あり無名バッファ" },
+    { index = 11, hl = "BufCtlNameNormal", fg = nil, bold = false, underline = false,
+      label = "マルチバイト名の通常バッファ" },
+    { index = 12, hl = "BufCtlNameNoFileCurrentModified", fg = yellow, bold = false, underline = true,
+      label = "カレントかつ変更ありの無名バッファ" },
+  }
+  for _, case in ipairs(expected_name_hl) do
+    local item = items[case.index]
+    local row = case.index - 1
+    local mark = find_mark(row, case.hl)
+    assert_true(mark ~= nil, case.label .. "の名前 extmark が " .. case.hl .. " になる")
+    if mark then
+      assert_eq(mark.start_col, item.name_start,
+        case.label .. "の名前 extmark 開始位置が name_start と一致する")
+      assert_eq(mark.end_col, item.name_end,
+        case.label .. "の名前 extmark 終了位置が name_end と一致する")
+      local spec = vim.api.nvim_get_hl(0, { name = case.hl })
+      assert_eq(spec.fg, case.fg, case.label .. "のグループ fg が仕様どおり")
+      assert_eq(spec.bold == true, case.bold, case.label .. "のグループ bold が仕様どおり")
+      assert_eq(spec.underline == true, case.underline, case.label .. "のグループ underline が仕様どおり")
+    end
+    -- 名前部分に別の hl_group の extmark が付いていないこと
+    local name_mark_count = 0
+    for _, m in ipairs(marks_by_row[row] or {}) do
+      if m.start_col == item.name_start and m.end_col == item.name_end then
+        name_mark_count = name_mark_count + 1
+      end
+    end
+    assert_eq(name_mark_count, 1, case.label .. "の名前 extmark は1つだけ")
+  end
+
+  -- devicon のアイコン extmark は名前の着色の影響を受けない
+  for _, index in ipairs({ 1, 2, 3, 4, 8, 9, 10, 11, 12 }) do
+    local item = items[index]
+    local row = index - 1
+    local icon_mark = find_mark(row, "DevIconMock")
+    assert_true(icon_mark ~= nil, "行 " .. index .. " のアイコン extmark が維持される")
+    if icon_mark then
+      assert_eq(icon_mark.start_col, item.icon_start,
+        "行 " .. index .. " のアイコン extmark 開始位置が icon_start と一致する")
+      assert_eq(icon_mark.end_col, item.icon_end,
+        "行 " .. index .. " のアイコン extmark 終了位置が icon_end と一致する")
+      assert_eq(icon_mark.start_col, 1,
+        "行 " .. index .. " のアイコン extmark に左パディングが含まれない")
+    end
+    -- アイコン部分に名前用の extmark が付かないこと
+    local other_icon_marks = 0
+    for _, m in ipairs(marks_by_row[row] or {}) do
+      if m.start_col == item.icon_start and m.hl_group ~= "DevIconMock" then
+        other_icon_marks = other_icon_marks + 1
+      end
+    end
+    assert_eq(other_icon_marks, 0, "行 " .. index .. " のアイコンに名前用 extmark が付かない")
+  end
+
+  -- 先頭パディングと末尾パディングの位置にハイライト extmark が付かないこと
+  for index = 1, #items do
+    local item = items[index]
+    local row = index - 1
+    assert_eq(vim.api.nvim_buf_get_lines(picker.bufnr, row, row + 1, false)[1]:sub(1, 1), " ",
+      "行 " .. index .. " の先頭は左パディングのスペース")
+    assert_eq(vim.api.nvim_buf_get_lines(picker.bufnr, row, row + 1, false)[1]:sub(-1), " ",
+      "行 " .. index .. " の末尾は右パディングのスペース")
+    local padded = 0
+    for _, m in ipairs(marks_by_row[row] or {}) do
+      -- 先頭パディング (col 0) を含む extmark
+      if m.start_col < 1 then
+        padded = padded + 1
+      end
+      -- 末尾パディング (最終バイト) を含む extmark
+      if m.end_col > #item.text - 1 then
+        padded = padded + 1
+      end
+    end
+    assert_eq(padded, 0, "行 " .. index .. " の左右パディングにハイライトが付かない")
+  end
+
+  -- truncate 時も名前ハイライトが壊れず省略記号を含まない
+  config.setup({ window = { max_width = 10 } })
+  local long_item = make_item("very_long_name.lua", "X", nil, { is_modified = true })
+  picker.items = { long_item }
+  local rows = picker:_layout()
+  picker:_render(rows)
+  local line = vim.api.nvim_buf_get_lines(picker.bufnr, 0, 1, false)[1]
+  assert_true(line:sub(-3) == "…", "truncate された行が省略記号で終わる")
+  local trunc_marks = vim.api.nvim_buf_get_extmarks(picker.bufnr, ns, 0, -1, { details = true })
+  local trunc_name_mark
+  for _, mark in ipairs(trunc_marks) do
+    if mark[4].hl_group == "BufCtlNameNormalModified" then
+      trunc_name_mark = { mark[3], mark[4].end_col }
+    end
+  end
+  assert_true(trunc_name_mark ~= nil, "truncate 時も変更ありの名前ハイライトが付く")
+  if trunc_name_mark then
+    assert_true(trunc_name_mark[1] >= 2 and trunc_name_mark[1] <= #line,
+      "truncate 時の名前 extmark 開始位置が行内に収まり左パディングを含まない")
+    assert_true(trunc_name_mark[2] <= #line - 3,
+      "truncate 時の名前 extmark 終了位置が省略記号を含まない")
+  end
+  assert_eq(line:sub(1, 1), " ", "truncate 時も左パディングのスペースが残る")
+  assert_eq(line:sub(-3), "…", "truncate 時は省略記号が行末に来る (右パディングは省略される)")
+
+  -- 後始末: 設定・ウィンドウ・バッファを元に戻す
+  if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
+    vim.api.nvim_win_close(picker.winid, true)
+  end
+  if picker.bufnr and vim.api.nvim_buf_is_valid(picker.bufnr) then
+    vim.api.nvim_buf_delete(picker.bufnr, { force = true })
+  end
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.api.nvim_set_current_win(orig_win)
+  end
+  config.setup({})
 end)
 
 ----------------------------------------------------------------------
@@ -5139,6 +5676,31 @@ suite("picker.lua (プレビューフォーカス)", function()
     return table.concat(lines, "\n"):find(needle, 1, true) ~= nil
   end
 
+  -- ピッカー内の指定バッファ行の名前ハイライトグループを取得する
+  local function picker_name_hl_for(picker, bufnr)
+    if not (picker.bufnr and vim.api.nvim_buf_is_valid(picker.bufnr)) then
+      return nil
+    end
+    local row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == bufnr then
+        row = i - 1
+        break
+      end
+    end
+    if not row then
+      return nil
+    end
+    local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(picker.bufnr, ns, 0, -1, { details = true })) do
+      local hl = mark[4].hl_group
+      if mark[2] == row and type(hl) == "string" and hl:match("^BufCtlName") then
+        return hl
+      end
+    end
+    return nil
+  end
+
   -- 後片付け用にテストを1回分実行する
   local function with_picker(fn)
     local picker = Picker.new()
@@ -5223,14 +5785,16 @@ suite("picker.lua (プレビューフォーカス)", function()
       "プレビューフォーカス中の Picker.new() でプレビューが閉じる")
     assert_eq(vim.api.nvim_get_current_win(), picker_winid,
       "プレビューフォーカス中の Picker.new() でピッカーへフォーカスが戻る")
-    -- そのまま open() してもピッカーは閉じず、カレントバッファ表示 (▶) が残る
+    -- そのまま open() してもピッカーは閉じず、カレントバッファの下線表示が残る
     next_picker:open()
     assert_true(vim.api.nvim_win_is_valid(picker_winid),
       "プレビューフォーカスから open() してもピッカーは閉じない")
     assert_eq(vim.api.nvim_get_current_win(), picker_winid,
       "プレビューフォーカスから open() するとピッカーがカレントになる")
-    assert_true(picker_content_has(next_picker, "▶"),
-      "プレビューフォーカスから open() した後もカレントバッファ表示 ▶ が残る")
+    assert_true(picker_content_has(next_picker, "focus_a.lua"),
+      "プレビューフォーカスから open() した後もカレントバッファ行が残る")
+    assert_eq(picker_name_hl_for(next_picker, target_a), "BufCtlNameNormalCurrentModified",
+      "プレビューフォーカスから open() した後もカレント(変更あり)バッファは下線+黄色グループになる")
   end)
 
   -- プレビューフォーカス中の M.open() のフォーカス・状態とトグル動作
@@ -5253,8 +5817,10 @@ suite("picker.lua (プレビューフォーカス)", function()
       "プレビューフォーカス中の M.open() 後にグローバルの preview winid がクリアされる")
     assert_eq(vim.g.bufctl_preview_bufnr, nil,
       "プレビューフォーカス中の M.open() 後にグローバルの preview bufnr がクリアされる")
-    assert_true(picker_content_has(picker, "▶"),
-      "プレビューフォーカス中の M.open() 後もカレントバッファ表示 ▶ が残る")
+    assert_true(picker_content_has(picker, "focus_a.lua"),
+      "プレビューフォーカス中の M.open() 後もカレントバッファ行が残る")
+    assert_eq(picker_name_hl_for(picker, target_a), "BufCtlNameNormalCurrentModified",
+      "プレビューフォーカス中の M.open() 後もカレント(変更あり)バッファは下線+黄色グループになる")
     -- ピッカーにフォーカスがある状態で再度 M.open() するとトグルで閉じる
     bufctl.open()
     assert_true(not vim.api.nvim_win_is_valid(picker_winid),
@@ -5358,8 +5924,10 @@ suite("picker.lua (プレビューフォーカス)", function()
       "プレビューフォーカス中の <leader>b でピッカーへフォーカスが移る")
     assert_true(not vim.api.nvim_win_is_valid(preview_winid),
       "プレビューフォーカス中の <leader>b でプレビューが閉じる")
-    assert_true(picker_content_has(picker, "▶"),
-      "プレビューフォーカス中の <leader>b 後もカレントバッファ表示 ▶ が残る")
+    assert_true(picker_content_has(picker, "focus_a.lua"),
+      "プレビューフォーカス中の <leader>b 後もカレントバッファ行が残る")
+    assert_eq(picker_name_hl_for(picker, target_a), "BufCtlNameNormalCurrentModified",
+      "プレビューフォーカス中の <leader>b 後もカレント(変更あり)バッファは下線+黄色グループになる")
     -- ピッカーにフォーカスがある状態で再度 <leader>b するとトグルで閉じる
     open_map.callback()
     assert_true(not vim.api.nvim_win_is_valid(picker_winid),

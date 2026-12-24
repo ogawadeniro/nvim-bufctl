@@ -51,10 +51,9 @@ Plug 'ogawadeniro/nvim-bufctl'
 vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
 ```
 
-
 ## Setup
 
-explicit `setup()` call is required.  
+An explicit `setup()` call is required.
 
 defaults:
 
@@ -62,11 +61,9 @@ defaults:
 require('bufctl').setup({
   notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
   icons = {
-    dir     = "󰉋",
+    no_name = "󱪟", -- Icon for No Name (unnamed) buffers.
     term    = "",
     file    = "",
-    current = "▶",
-    modified = "",
   },
   keymaps = {
     open   = '<leader>b',
@@ -91,10 +88,10 @@ require('bufctl').setup({
     col       = false, -- Override the window column (number); false uses the position.
   },
   highlights = {
-    indicator = { fg = '#89b4fa', bold = true },
-    modified  = { fg = '#f9e2af' },
-    term      = { fg = '#a6e3a1' },
-    nofile    = { link = 'Statement' },
+    current  = { underline = true }, -- Underline the current buffer name.
+    modified = { fg = '#f9e2af' }, -- Yellow name for modified buffers.
+    term     = { fg = '#a6e3a1' }, -- Green name for terminal buffers.
+    nofile   = { fg = '#6c7086' }, -- Muted color for No Name buffers.
   },
 })
 ```
@@ -140,7 +137,35 @@ Calling `setup()` again rebuilds the configuration from the defaults merged with
 
 When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
-Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. `dir`, `term`, and `file` are followed by a space, while `modified` is placed after the buffer name and preceded by a space. Non-current rows start with a single space so the buffer icon aligns with the current row, which starts with `current` and no trailing space. Trailing spaces on any icon or leading spaces on `modified` add extra spacing.
+Icon strings should not contain leading or trailing spaces; the plugin adds
+the spacing when rendering rows. Each row has a one-space left padding and a
+one-space right padding. After the left padding comes the buffer icon
+(`no_name`, `term`, or `file`), followed by a single space and the buffer
+name, so the file-type icon column lines up on every row. `no_name` is used
+for `No Name` buffers. Leading or trailing spaces on any icon add extra
+spacing.
+
+Buffer state is shown by styling the buffer name rather than by an extra
+icon or leading slot:
+
+| State | Appearance |
+|---|---|
+| Current buffer | underlined buffer name |
+| Modified buffer | yellow buffer name (default `#f9e2af`) |
+| Terminal buffer | green buffer name |
+| No name buffer | disabled/muted color buffer name (displayed as `No Name`) |
+
+These styles can be combined: the base color comes from the terminal or No
+Name style, and current (underline) and modified (yellow) styles are applied
+on top. For example, a current modified buffer has an underlined yellow name,
+and a modified terminal buffer has a yellow name. A modified buffer is
+yellow even when it is a terminal or No Name buffer. Configure them with
+`highlights.current`, `highlights.modified`, `highlights.term`, and
+`highlights.nofile`.
+
+Highlight groups may use `link` (for example, `nofile = { link = 'Comment' }`).
+The linked attributes are resolved and merged with the current and modified
+styles.
 
 You can also open the picker programmatically or via a command:
 

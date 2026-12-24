@@ -8,11 +8,10 @@ local defaults = {
     notifications = true,
     -- 各バッファ種別に付与するアイコン文字列（前後スペースを含めない。余白は表示行の構築側で付与する）
     icons = {
-        dir = "󰉋",
+        -- no_name は無名バッファ (No Name) の行に使う (表示幅1セルのアイコン)
+        no_name = "󱪟",
         term = "",
         file = "",
-        current = "▶",
-        modified = "",
     },
     -- フロートウィンドウの設定 (nvim_open_win に渡す)
     window = {
@@ -44,20 +43,47 @@ local defaults = {
         help = 'g?',
         close = { 'q', '<Esc>' },
     },
-    -- ハイライトグループの色設定
+    -- バッファ名の状態表示に使う文字スタイル・色の設定 (組み合わせ可能)
     highlights = {
-        indicator = { fg = '#89b4fa', bold = true },
+        -- カレントバッファの名前を下線にする
+        current = { underline = true },
+        -- 変更ありバッファの名前を黄色にする (ベース色より優先される)
         modified = { fg = '#f9e2af' },
+        -- 端末バッファの名前の色
         term = { fg = '#a6e3a1' },
-        nofile = { link = 'Statement' },
+        -- 無名バッファ (No Name) の名前の色
+        nofile = { fg = '#6c7086' },
     },
 }
 
 local state = vim.deepcopy(defaults)
 
 -- 毎回デフォルトの deepcopy からマージする (再呼び出しで前回の指定を引き継がない)
+-- highlights の各グループに link が指定された場合は、デフォルトの属性と混ぜずに
+-- その指定だけで置き換える (link と既定の色属性が混在して link が無視されるのを防ぐ)
 function M.setup(opts)
-    state = vim.tbl_deep_extend('force', vim.deepcopy(defaults), opts or {})
+    local merged = vim.deepcopy(defaults)
+    if type(opts) ~= 'table' then
+        state = merged
+        return
+    end
+    local rest = vim.deepcopy(opts)
+    local link_groups = {}
+    if type(rest.highlights) == 'table' then
+        for key, spec in pairs(rest.highlights) do
+            if type(spec) == 'table' and spec.link ~= nil then
+                link_groups[key] = spec
+                rest.highlights[key] = nil
+            end
+        end
+    end
+    merged = vim.tbl_deep_extend('force', merged, rest)
+    if type(merged.highlights) == 'table' then
+        for key, spec in pairs(link_groups) do
+            merged.highlights[key] = spec
+        end
+    end
+    state = merged
 end
 
 function M.get()
