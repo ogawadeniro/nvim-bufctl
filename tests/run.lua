@@ -263,46 +263,48 @@ end)
 -- Picker の開閉 (トグル動作)
 ----------------------------------------------------------------------
 suite("picker.lua (開閉)", function()
-  local Picker = require("bufctl.picker")
+  local bufctl = require("bufctl")
   local config = require("bufctl.config")
   config.setup({})
 
-  -- グローバルと既存ウィンドウを保存して後で元に戻す
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
   local orig_bufnr = vim.g.bufctl_bufnr
   local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
   local orig_win = vim.api.nvim_get_current_win()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
 
   -- 表示対象のバッファを用意する
   local test_buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_option_value("buflisted", true, { buf = test_buf })
 
-  local picker_bufnr
+  local picker_winid, picker_bufnr
   do
-    local picker = Picker.new()
-    picker.pre_winid = orig_win
+    -- 初回オープン: M.open() 経由でウィンドウが作成されピッカーがアクティブになる
+    bufctl.open()
+    picker_winid = vim.g.bufctl_winid
+    picker_bufnr = vim.g.bufctl_bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), "初回 open() でピッカーウィンドウが作成される")
+    assert_eq(vim.api.nvim_get_current_win(), picker_winid, "初回 open() でピッカーがアクティブになる")
+    assert_eq(vim.o.guicursor, "a:ver1", "ピッカー表示中は guicursor が設定される")
 
-    -- 初回オープン: ウィンドウが作成されピッカーがアクティブになる
-    picker:open()
-    picker_bufnr = picker.bufnr
-    assert_true(picker.winid ~= nil and vim.api.nvim_win_is_valid(picker.winid), "初回 open() でピッカーウィンドウが作成される")
-    assert_eq(vim.api.nvim_get_current_win(), picker.winid, "初回 open() でピッカーがアクティブになる")
-
-    -- 非アクティブだが表示中: もう一度 open() すると既存ウィンドウへ移動し描画が継続する
+    -- 非アクティブだが表示中: 別インスタンスの M.open() でも既存ウィンドウへ移動し描画が継続する
     vim.fn.win_gotoid(orig_win)
     assert_eq(vim.api.nvim_get_current_win(), orig_win, "別ウィンドウへ移動できる")
-    local picker_winid = picker.winid
-    picker:open()
-    assert_eq(picker.winid, picker_winid, "表示中の open() でウィンドウが再利用される")
+    bufctl.open()
+    assert_eq(vim.g.bufctl_winid, picker_winid, "表示中の open() でウィンドウが再利用される")
     assert_eq(vim.api.nvim_get_current_win(), picker_winid, "表示中の open() でピッカーへ移動する")
+    assert_eq(vim.o.guicursor, "a:ver1", "再表示後も guicursor が設定されている")
 
-    -- アクティブな状態で再度 open(): エラーにならず閉じる
-    local ok, err = pcall(function() picker:open() end)
+    -- アクティブな状態で再度 M.open(): エラーにならず閉じ、guicursor も元に戻る
+    local ok, err = pcall(function() bufctl.open() end)
     assert_true(ok, "アクティブ時の再 open() がエラーにならない" .. (ok and "" or (": " .. vim.inspect(err))))
-    assert_eq(picker.winid, nil, "アクティブ時の再 open() で winid が nil になる")
-    assert_eq(picker.bufnr, nil, "アクティブ時の再 open() で bufnr が nil になる")
     assert_true(not vim.api.nvim_win_is_valid(picker_winid), "アクティブ時の再 open() でウィンドウが閉じる")
+    assert_eq(vim.o.guicursor, orig_guicursor, "トグルで閉じた後に guicursor が元に戻る")
+    assert_eq(vim.g.bufctl_orig_guicursor, nil, "復元後に保存した guicursor がクリアされる")
   end
 
   -- クリーンアップ: テスト用バッファ (ピッカーのバッファ含む) とグローバルを元に戻す
@@ -312,6 +314,8 @@ suite("picker.lua (開閉)", function()
   vim.api.nvim_buf_delete(test_buf, { force = true })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)
 end)
 

@@ -39,6 +39,12 @@ end
 
 -- ピッカーを開く。既にアクティブなら閉じて終了する (トグル)
 function Picker:open()
+    -- アクティブな状態で再度開かれたら、一覧収集より先に閉じて終了する
+    if self:_is_active() then
+        self:close()
+        return
+    end
+
     self.items, self.longest = bufinfo.collect(self.pre_winid)
 
     if #self.items < 1 then
@@ -59,8 +65,10 @@ end
 
 -- ピッカーを閉じ、カーソル表示を元に戻す
 function Picker:close()
-    if self.orig_guicursor then
-        vim.opt.guicursor = self.orig_guicursor
+    -- 保存した元の guicursor を復元し、保存値をクリアする
+    if vim.g.bufctl_orig_guicursor ~= nil then
+        vim.opt.guicursor = vim.g.bufctl_orig_guicursor
+        vim.g.bufctl_orig_guicursor = nil
     end
     if self.winid and vim.api.nvim_win_is_valid(self.winid) then
         vim.api.nvim_win_close(self.winid, true)
@@ -75,13 +83,19 @@ function Picker:_is_valid()
         and self.winid and vim.api.nvim_win_is_valid(self.winid)
 end
 
+-- ピッカーが現在アクティブなウィンドウか
+function Picker:_is_active()
+    return self.winid ~= nil
+        and vim.api.nvim_win_is_valid(self.winid)
+        and vim.api.nvim_get_current_win() == self.winid
+end
+
 -- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
 -- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
 function Picker:_ensure_window()
     local is_shown = self:_is_valid()
-    local is_active = is_shown and vim.api.nvim_get_current_win() == self.winid
 
-    if is_active then
+    if self:_is_active() then
         -- 再度 <leader>b されたら閉じる (トグル)
         self:close()
         return false
@@ -174,7 +188,11 @@ end
 
 -- カーソル非表示 / cursorline / 行頭固定
 function Picker:_setup_cursor()
-    self.orig_guicursor = vim.opt.guicursor:get()
+    -- 元の guicursor はグローバルに保存し、トグル時の別インスタンスからも復元できるようにする
+    -- (既に保存済みなら上書きしない。開き直し時に現在値を元の値として保存しないため)
+    if vim.g.bufctl_orig_guicursor == nil then
+        vim.g.bufctl_orig_guicursor = vim.o.guicursor
+    end
     self.orig_winhighlight = vim.wo[self.winid].winhighlight
 
     vim.opt.guicursor = "a:ver1"
