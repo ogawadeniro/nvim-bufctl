@@ -155,7 +155,7 @@ suite("bufinfo.lua", function()
   assert_true(found_test, "test_file.lua が結果に含まれる")
   assert_true(found_nofile, "名前なしバッファが結果に含まれる")
 
-  -- 同じバッファを2ウィンドウで表示し、2番目のウィンドウがカレントでも判定できるか確認
+  -- 同じバッファを2ウィンドウで表示し、windows[1] でないウィンドウがカレントでも判定できるか確認
   local orig_win = vim.api.nvim_get_current_win()
   local orig_buf = vim.api.nvim_get_current_buf()
   local multi_buf = vim.api.nvim_create_buf(true, false)
@@ -178,7 +178,19 @@ suite("bufinfo.lua", function()
   end
   assert_true(multi_item ~= nil, "複数ウィンドウで開いたバッファの item が収集される")
   if multi_item then
-    assert_true(multi_item.is_current, "2番目のウィンドウがカレントでも is_current が true")
+    assert_true(multi_item.is_current, "windows[1] でないウィンドウがカレントでも is_current が true")
+  end
+  -- 画面に表示していないバッファは is_current が false になること
+  local hidden_item
+  for _, item in ipairs(bufinfo.collect(pre_winid)) do
+    if item.bufnr == test_buf then
+      hidden_item = item
+      break
+    end
+  end
+  assert_true(hidden_item ~= nil, "非表示バッファの item が収集される")
+  if hidden_item then
+    assert_eq(hidden_item.is_current, false, "非表示バッファは is_current が false")
   end
 
   -- 後始末: 追加したウィンドウを閉じて元のバッファへ戻す
