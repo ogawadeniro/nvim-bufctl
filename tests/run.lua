@@ -1833,7 +1833,7 @@ suite("picker.lua (キーマップヘルプ)", function()
       local content = table.concat(vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false), "\n")
       assert_true(content:find("Preview selected buffer", 1, true) ~= nil,
         "ヘルプ内容にプレビュー表示の説明が含まれる")
-      assert_true(content:find("Toggle focus between picker and preview", 1, true) ~= nil,
+      assert_true(content:find("Toggle picker/preview focus", 1, true) ~= nil,
         "ヘルプ内容にフォーカス切り替えの説明が含まれる")
     end
   end
@@ -2303,7 +2303,7 @@ suite("picker.lua (バッファプレビュー)", function()
     "ヘルプ内容にカスタム preview キーが含まれる")
   assert_true(help_content:find("Preview selected buffer", 1, true) ~= nil,
     "ヘルプ内容にプレビューの説明が含まれる")
-  assert_true(help_content:find("Toggle focus between picker and preview", 1, true) ~= nil,
+  assert_true(help_content:find("Toggle picker/preview focus", 1, true) ~= nil,
     "ヘルプ内容にフォーカス切り替えの説明が含まれる")
   assert_true(run_buf_map(custom_bufnr, "K"), "カスタム preview キー K が登録されている")
   assert_true(picker_custom.preview_winid ~= nil
@@ -6181,7 +6181,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
   end
 
   local function run_tests()
-    vim.o.columns = 120
+    vim.o.columns = 80
     vim.o.lines = 24
     vim.o.showtabline = 0
     vim.o.laststatus = 0
@@ -6303,7 +6303,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     -- バッファ削除でピッカー幅が変わるとヘルプも再配置されタイトルを維持する
     reset_globals()
     config.setup({ window = { position = "bottom-left", border = "rounded" } })
-    vim.o.columns = 120
+    vim.o.columns = 80
     vim.o.lines = 24
     vim.o.showtabline = 0
     vim.o.laststatus = 0
@@ -6358,7 +6358,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     -- ピッカー再表示で位置が変わってもヘルプが追従しタイトルを維持する
     reset_globals()
     config.setup({ window = { position = "bottom-left", border = "rounded" } })
-    vim.o.columns = 120
+    vim.o.columns = 80
     vim.o.lines = 24
     vim.o.showtabline = 0
     vim.o.laststatus = 0
@@ -6425,7 +6425,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     -- laststatus=1 で通常ウィンドウが複数ある場合もステータスライン分を考慮する
     reset_globals()
     config.setup({ window = { position = "bottom-left", border = "rounded" } })
-    vim.o.columns = 120
+    vim.o.columns = 80
     vim.o.lines = 24
     vim.o.showtabline = 0
     vim.o.laststatus = 1

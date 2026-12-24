@@ -987,7 +987,7 @@ function Picker:_help_lines()
         { key = keymaps.tab, desc = 'Open in new tab' },
         { key = keymaps.delete, desc = 'Delete buffer' },
         { key = keymaps.preview, desc = 'Preview selected buffer' },
-        { key = keymaps.preview_focus, desc = 'Toggle focus between picker and preview' },
+        { key = keymaps.preview_focus, desc = 'Toggle picker/preview focus' },
         { key = keymaps.help, desc = 'Show keymap help' },
         { key = close_keys, desc = 'Close picker' },
     }
