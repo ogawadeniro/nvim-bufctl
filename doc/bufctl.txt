@@ -180,7 +180,7 @@ size. Press `p` again in either the picker or the preview to close it;
 closing the preview while it has focus returns focus to the picker. While
 the preview has focus, the close keys (`q` / `<Esc>` by default, configurable
 via `keymaps.close`) close only the preview and return focus to the picker.
-Press `P` (default keymaps.preview_focus) to move focus between the picker
+Press `P` (default `keymaps.preview_focus`) to move focus between the picker
 and the preview. The preview closes together with the picker.
 
 ==============================================================================
