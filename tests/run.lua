@@ -1031,6 +1031,76 @@ suite("名前ハイライトグループの定義", function()
   assert_eq(normal_current_modified.underline == true, true,
     "指定しなかった属性はデフォルト設定から引き継がれる")
 
+  -- link 指定: リンク先の色を解決した上で current/modified の属性とマージされる
+  config.setup({
+    highlights = {
+      nofile = { link = 'Statement' },
+      current = { underline = true },
+      modified = { bold = true },
+    },
+  })
+  local ok_link = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_link, "nofile に link を指定してエラーにならない")
+  local statement = vim.api.nvim_get_hl(0, { name = 'Statement', link = false })
+  local linked_nofile_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrent' })
+  assert_eq(linked_nofile_current.fg, statement.fg,
+    "link 先 (Statement) の fg が無名カレントグループに反映される")
+  assert_eq(linked_nofile_current.underline == true, true,
+    "link 指定でも current の下線が無名カレントグループに反映される")
+  local linked_nofile_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileModified' })
+  assert_eq(linked_nofile_modified.fg, statement.fg,
+    "link 先の fg が無名変更ありグループに反映される")
+  assert_eq(linked_nofile_modified.bold == true, true,
+    "link 指定でも modified の太字が無名変更ありグループに反映される")
+  local linked_nofile_current_modified =
+    vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrentModified' })
+  assert_eq(linked_nofile_current_modified.fg, statement.fg,
+    "link 先の fg が無名カレント変更ありグループに反映される")
+  assert_eq(linked_nofile_current_modified.underline == true, true,
+    "link 指定でも current+modified の下線が反映される")
+  assert_eq(linked_nofile_current_modified.bold == true, true,
+    "link 指定でも current+modified の太字が反映される")
+
+  -- current 側の link 指定もリンク先属性と modified 属性がマージされる
+  config.setup({
+    highlights = {
+      current = { link = 'Search' },
+      modified = { bold = true },
+      term = { fg = '#a6e3a1' },
+    },
+  })
+  local ok_current_link = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_current_link, "current に link を指定してエラーにならない")
+  local search = vim.api.nvim_get_hl(0, { name = 'Search', link = false })
+  local linked_term_current_modified =
+    vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermCurrentModified' })
+  assert_eq(linked_term_current_modified.bg, search.bg,
+    "current の link 先 (Search) の bg が端末グループに反映される")
+  assert_eq(linked_term_current_modified.fg, search.fg,
+    "current の link 先 (Search) の fg が端末グループに反映される")
+  assert_eq(linked_term_current_modified.bold == true, true,
+    "current に link を指定しても modified の太字が加算される")
+
+  -- false / 非テーブルの指定でも落ちずにデフォルト相当へフォールバックする
+  config.setup({
+    highlights = {
+      current = false,
+      modified = 'invalid',
+      nofile = false,
+    },
+  })
+  local ok_invalid = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_invalid, "false や非テーブルの highlights 指定でもエラーにならない")
+  local invalid_normal = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormal' })
+  assert_eq(invalid_normal.underline == true, false,
+    "false を渡した current は属性なしとして扱われる")
+
   -- 後始末: 設定・ウィンドウ・バッファを元に戻す
   vim.api.nvim_win_close(test_win, true)
   vim.api.nvim_buf_delete(test_buf, { force = true })
