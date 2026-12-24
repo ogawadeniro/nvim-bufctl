@@ -81,9 +81,21 @@ suite("config.lua", function()
   local cfg = config.get()
   assert_eq(cfg.notifications, true, "デフォルト notifications は true")
   assert_eq(type(cfg.icons), "table", "icons テーブルが存在する")
-  assert_eq(type(cfg.icons.dir), "string", "icons.dir が文字列")
-  assert_eq(type(cfg.icons.current), "string", "icons.current が文字列")
+  assert_eq(type(cfg.icons.no_name), "string", "icons.no_name が文字列")
+  assert_eq(cfg.icons.no_name, "󱪟", "デフォルト icons.no_name は無名バッファ用アイコン")
+  assert_eq(vim.fn.strdisplaywidth(cfg.icons.no_name), 1,
+    "デフォルト icons.no_name の表示幅は1セル")
+  assert_eq(cfg.icons.dir, nil, "デフォルト設定に旧 icons.dir は含まれない")
+  assert_eq(cfg.icons.current, nil, "デフォルト設定に旧 icons.current は含まれない")
+  assert_eq(cfg.icons.modified, nil, "デフォルト設定に旧 icons.modified は含まれない")
   assert_eq(cfg.icons.term, "", "デフォルト icons.term は端末アイコン")
+  assert_eq(type(cfg.icons.file), "string", "icons.file が文字列")
+  assert_eq(type(cfg.highlights), "table", "highlights テーブルが存在する")
+  assert_eq(type(cfg.highlights.current), "table", "highlights.current がテーブル")
+  assert_eq(type(cfg.highlights.modified), "table", "highlights.modified がテーブル")
+  assert_eq(type(cfg.highlights.term), "table", "highlights.term がテーブル")
+  assert_eq(type(cfg.highlights.nofile), "table", "highlights.nofile がテーブル")
+  assert_eq(cfg.highlights.indicator, nil, "デフォルト設定に旧 highlights.indicator は含まれない")
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
   assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
@@ -100,10 +112,11 @@ suite("config.lua", function()
   assert_eq(cfg.keymaps.preview_focus, "P", "デフォルト keymaps.preview_focus は P")
   assert_eq(cfg.keymaps.help, "g?", "デフォルト keymaps.help は g?")
 
-  -- setup() によるマージ
-  config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
+  -- setup() によるマージ (no_name の通常指定)
+  config.setup({ icons = { no_name = "N" }, window = { border = "single" } })
   local merged = config.get()
-  assert_eq(merged.icons.dir, "TEST", "setup() で icons.dir を上書きできる")
+  assert_eq(merged.icons.no_name, "N", "setup() で icons.no_name を上書きできる")
+  assert_eq(merged.icons.dir, nil, "no_name 指定時も旧 icons.dir は含まれない")
   assert_eq(merged.icons.file, "", "上書きしていない項目はデフォルトのまま")
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
   assert_eq(merged.window.anchor, false, "上書きしていない window 項目はデフォルトのまま")
@@ -111,7 +124,8 @@ suite("config.lua", function()
   -- setup() の再呼び出しでは前回の上書きを引き継がない
   config.setup({ window = { anchor = "NW" } })
   local re_setup = config.get()
-  assert_eq(re_setup.icons.dir, "󰉋", "再呼び出しで前回の icons.dir 上書きが消える")
+  assert_eq(re_setup.icons.no_name, "󱪟", "再呼び出しで前回の icons.no_name 上書きが消える")
+  assert_eq(re_setup.icons.dir, nil, "再呼び出しでも旧 icons.dir は現れない")
   assert_eq(re_setup.window.border, "rounded", "再呼び出しで前回の window.border 上書きが消える")
   assert_eq(re_setup.window.anchor, "NW", "再呼び出しの今回指定は反映される")
 
@@ -124,7 +138,11 @@ suite("config.lua", function()
   local reset = config.get()
   assert_eq(reset.window.anchor, false, "setup({}) で window.anchor がデフォルトに戻る")
   assert_eq(reset.window.position, "bottom-left", "setup({}) で window.position がデフォルトに戻る")
-  assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
+  assert_eq(reset.icons.no_name, "󱪟", "setup({}) で icons.no_name がデフォルトに戻る")
+  assert_eq(reset.icons.dir, nil, "setup({}) でも旧 icons.dir は現れない")
+  assert_eq(reset.icons.current, nil, "setup({}) でも旧 icons.current は現れない")
+  assert_eq(reset.icons.modified, nil, "setup({}) でも旧 icons.modified は現れない")
+  assert_eq(reset.highlights.indicator, nil, "setup({}) でも旧 highlights.indicator は現れない")
   assert_eq(reset.notifications, true, "setup({}) で notifications が true に戻る")
 end)
 
@@ -690,8 +708,9 @@ suite("devicons と位置情報", function()
   end
   assert_true(noname_item ~= nil, "No Name バッファの item が収集される")
   if noname_item then
-    assert_eq(noname_item.icon, "󰉋", "No Name 行は dir アイコンを前後スペースなしで使う")
-    assert_eq(noname_item.text, " 󰉋 No Name ",
+    assert_eq(noname_item.icon, "󱪟", "No Name 行は dir アイコンを前後スペースなしで使う")
+    assert_eq(vim.fn.strdisplaywidth(noname_item.icon), 1, "No Name 行のアイコン表示幅は1セル")
+    assert_eq(noname_item.text, " 󱪟 No Name ",
       "No Name 行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
     assert_true(noname_item.is_nofile, "No Name 行は is_nofile が true")
     assert_eq(noname_item.icon_start, 1, "No Name 行の icon_start が 1 を指す")
@@ -879,8 +898,7 @@ suite("行レイアウトとカスタムアイコン", function()
   end
 
   -- カスタムアイコン: 前後スペースを含めない指定がそのまま使われるか確認
-  -- current / modified アイコンは互換性のため設定できるが表示には使われない
-  config.setup({ icons = { dir = "D", term = "T", file = "F", current = "C", modified = "M" } })
+  config.setup({ icons = { no_name = "D", term = "T", file = "F" } })
 
   local custom_buf = vim.api.nvim_create_buf(true, false)
   vim.api.nvim_set_option_value("buflisted", true, { buf = custom_buf })
@@ -890,13 +908,9 @@ suite("行レイアウトとカスタムアイコン", function()
   local custom_item = collect_item(custom_buf)
   assert_true(custom_item ~= nil, "カスタムアイコンの No Name バッファが収集される")
   if custom_item then
-    assert_eq(custom_item.icon, "D", "dir アイコンを前後スペースなしでそのまま使う")
+    assert_eq(custom_item.icon, "D", "no_name アイコンを前後スペースなしでそのまま使う")
     assert_eq(custom_item.text, " D No Name ",
-      "カスタム current/modified アイコンを使わず左パディング + dir アイコン + 空白 + 名前 + 右パディングになる")
-    assert_true(custom_item.text:find("C", 1, true) == nil,
-      "カスタム current アイコンを設定しても表示行に current アイコンは入らない")
-    assert_true(custom_item.text:find("M", 1, true) == nil,
-      "カスタム modified アイコンを設定しても表示行に modified アイコンは入らない")
+      "左パディング + no_name アイコン + 空白 + 名前 + 右パディングになる")
     assert_eq(custom_item.icon_start, 1, "カスタム行の icon_start が 1 を指す")
     assert_eq(custom_item.icon_end, 2, "カスタム行の icon_end がファイル種別アイコンの末尾を指す")
     assert_eq(custom_item.name_start, 3,
@@ -920,10 +934,6 @@ suite("行レイアウトとカスタムアイコン", function()
     assert_eq(custom_term_item.icon, "T", "term アイコンを前後スペースなしでそのまま使う")
     assert_eq(custom_term_item.text, " T sh ",
       "未カレントのカスタム端末行は 左パディング + term アイコン + 空白 + 名前 + 右パディングになる")
-    assert_true(custom_term_item.text:find("C", 1, true) == nil,
-      "未カレント端末行にも current アイコンが入らない")
-    assert_true(custom_term_item.text:find("M", 1, true) == nil,
-      "未カレント端末行にも modified アイコンが入らない")
     assert_eq(custom_term_item.icon_start, 1, "カスタム端末行の icon_start が 1 を指す")
     assert_eq(custom_term_item.name_start, 3,
       "カスタム端末行の name_start が左パディング + アイコン + 空白の次を指す")
@@ -1153,11 +1163,11 @@ suite("バッファ名のハイライト", function()
     make_item("zsh", "", nil, { is_term = true }),
     make_item("sh", "", nil, { is_term = true, is_modified = true }),
     make_item("fish", "", nil, { is_term = true, is_current = true }),
-    make_item("No Name", "󰉋", "DevIconMock", { is_nofile = true }),
-    make_item("No Name", "󰉋", "DevIconMock", { is_nofile = true, is_current = true }),
-    make_item("No Name", "󰉋", "DevIconMock", { is_nofile = true, is_modified = true }),
+    make_item("No Name", "󱪟", "DevIconMock", { is_nofile = true }),
+    make_item("No Name", "󱪟", "DevIconMock", { is_nofile = true, is_current = true }),
+    make_item("No Name", "󱪟", "DevIconMock", { is_nofile = true, is_modified = true }),
     make_item("日本語ファイル名.lua", "X", "DevIconMock", {}),
-    make_item("No Name", "󰉋", "DevIconMock",
+    make_item("No Name", "󱪟", "DevIconMock",
       { is_nofile = true, is_current = true, is_modified = true }),
   }
 
