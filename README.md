@@ -166,6 +166,10 @@ and a modified terminal buffer has a green bold name. Configure them with
 `highlights.indicator` are still accepted for compatibility but are not
 used for rendering.
 
+Highlight groups may use `link` (for example, `nofile = { link = 'Comment' }`).
+The linked attributes are resolved and merged with the current and modified
+styles.
+
 You can also open the picker programmatically or via a command:
 
 ```vim
