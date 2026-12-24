@@ -7499,16 +7499,26 @@ suite("doc/bufctl.txt", function()
   assert_true(content:find(":PlugInstall` and restart Neovim.", 1, true) ~= nil,
     "vim-plug で :PlugInstall 後の再起動が案内されている")
 
-  -- Vim ヘルプのコードブロックが列0開始の ": >" で開き、行頭 < で閉じられているか確認する
+  -- Vim ヘルプのコードブロックが列0開始の ": >lua" / ": >vim" で開き、行頭 < で閉じられているか確認する
   local doc_lines = vim.fn.readfile(doc_path)
   local open_count = 0
   local close_count = 0
+  local lua_open_count = 0
+  local vim_open_count = 0
+  local bare_open_count = 0
   local in_block = false
   local blocks_well_formed = true
-  -- ヘルプの開始行は列0から始まる説明文 (英字始まり) が ": >" で終わる行に限定する
+  -- ヘルプの開始行は列0から始まる説明文 (英字始まり) が ": >lua" または ": >vim" で終わる行に限定する
   -- （インデントされたコード行や記号始まりの行末尾の > を開始行と誤検知しないため）
   local function is_open_line(line)
-    return line:match("^%a[%w%s%(%)%+%.,%-]*: >$") ~= nil
+    return line:match("^%a[%w%s%(%)%+%.,%-]*: >lua$") ~= nil
+      or line:match("^%a[%w%s%(%)%+%.,%-]*: >vim$") ~= nil
+  end
+  for _, line in ipairs(doc_lines) do
+    -- 言語指定のない裸の > 開始行を数える
+    if line:match("^%a[%w%s%(%)%+%.,%-]*: >$") then
+      bare_open_count = bare_open_count + 1
+    end
   end
   for i, line in ipairs(doc_lines) do
     if in_block then
@@ -7522,6 +7532,11 @@ suite("doc/bufctl.txt", function()
       end
     elseif is_open_line(line) then
       open_count = open_count + 1
+      if line:match(">lua$") then
+        lua_open_count = lua_open_count + 1
+      else
+        vim_open_count = vim_open_count + 1
+      end
       in_block = true
       -- 開始行の直後は空行でも閉じ行でもなくコード本体であること
       local next_line = doc_lines[i + 1]
@@ -7533,10 +7548,13 @@ suite("doc/bufctl.txt", function()
       blocks_well_formed = false
     end
   end
-  assert_eq(open_count, close_count, "コードブロックの開始 (> 行) と終了 (< 行) の数が一致する")
+  assert_eq(open_count, close_count, "コードブロックの開始 (>lua / >vim 行) と終了 (< 行) の数が一致する")
   assert_true(open_count > 0, "コードブロックが少なくとも1つある")
+  assert_true(lua_open_count > 0, "Lua のコードブロック (>lua) が少なくとも1つある")
+  assert_true(vim_open_count > 0, "Vim コマンドのコードブロック (>vim) が少なくとも1つある")
+  assert_eq(bare_open_count, 0, "言語指定のない裸の > 開始行が無い")
   assert_true(not in_block, "すべてのコードブロックが行頭 < で閉じられている")
-  assert_true(blocks_well_formed, "各コードブロックが > の直後にコード本体を持ち正しく開閉されている")
+  assert_true(blocks_well_formed, "各コードブロックが >lua / >vim の直後にコード本体を持ち正しく開閉されている")
 end)
 
 ----------------------------------------------------------------------

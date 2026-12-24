@@ -32,7 +32,7 @@ By default the picker is opened with `<leader>b` (see |bufctl-keymaps|).
 ==============================================================================
 3. INSTALLATION                                         *bufctl-installation*
 
-lazy.nvim: >
+lazy.nvim: >lua
     {
       'ogawadeniro/nvim-bufctl',
       keys = { '<leader>b' },
@@ -40,7 +40,7 @@ lazy.nvim: >
     }
 <
 
-packer.nvim: >
+packer.nvim: >lua
     use {
       'ogawadeniro/nvim-bufctl',
       config = function()
@@ -49,19 +49,19 @@ packer.nvim: >
     }
 <
 
-vim-plug: >
+vim-plug: >vim
     Plug 'ogawadeniro/nvim-bufctl'
 <
 After adding the line, run `:PlugInstall` and restart Neovim.
 
-vim.pack.add (Neovim 0.12+ built-in): >
+vim.pack.add (Neovim 0.12+ built-in): >lua
     vim.pack.add({ 'https://github.com/ogawadeniro/nvim-bufctl' })
 <
 
 ==============================================================================
 4. SETUP                                                    *bufctl-setup*
 
-An explicit setup call is required: >
+An explicit setup call is required: >lua
     require('bufctl').setup({
       notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
       icons = {
@@ -141,18 +141,18 @@ to toggle focus between the picker and the preview.
 ==============================================================================
 6. COMMANDS AND API                                    *bufctl-commands*
 
-Open the picker with the command: >
+Open the picker with the command: >vim
     :BufCtl
 <
 
-Or from Lua: >
+Or from Lua: >lua
     require('bufctl').open()
 <
 
 ==============================================================================
 7. CONFIGURATION NOTES                                   *bufctl-config*
 
-Custom setup example: >
+Custom setup example: >lua
     require('bufctl').setup({
       keymaps = { open = '<leader>p' },
       window = { max_width = 60, position = 'top-left' },
@@ -185,7 +185,7 @@ Highlight groups may use `link` (for example, `nofile = { link = 'Comment' }`).
 ==============================================================================
 8. HEALTH CHECK                                           *bufctl-health*
 
-Run: >
+Run: >vim
     :checkhealth bufctl
 <
 
