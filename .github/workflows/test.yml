@@ -2,6 +2,7 @@ name: Test
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -29,3 +30,7 @@ jobs:
           version: ${{ matrix.nvim }}
       - name: Run tests
         run: make test
+      - name: Generate help tags
+        run: nvim --headless --clean -c "helptags doc" -c "q"
+      - name: Check health
+        run: nvim --headless --clean --cmd "set rtp+=." -c "checkhealth bufctl" -c "qa!"
