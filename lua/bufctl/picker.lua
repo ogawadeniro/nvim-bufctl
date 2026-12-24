@@ -910,14 +910,18 @@ function Picker:_setup_keymaps()
     self:_setup_preview_keymaps()
 end
 
--- プレビュー内のキーマップ設定 (表示トグルとフォーカス切り替え)
+-- プレビュー内のキーマップ設定 (表示トグル・フォーカス切り替え・プレビューを閉じる)
 function Picker:_setup_preview_keymaps()
     local buf = self.preview_bufnr
     if not (buf and vim.api.nvim_buf_is_valid(buf)) then
         return
     end
     local cfg = config.get()
+    -- 登録するキーを設定順に並べる (close は複数キーなので末尾へ展開する)
     local registered = { cfg.keymaps.preview, cfg.keymaps.preview_focus }
+    for _, lhs in ipairs(cfg.keymaps.close) do
+        table.insert(registered, lhs)
+    end
     -- 前回プラグインが登録したキーだけを削除し、ftplugin などのバッファローカルマップは残す
     local old_ok, old_lhs_list = pcall(vim.api.nvim_buf_get_var, buf, 'bufctl_preview_keymaps')
     -- 保存済み lhs が新設定と同じなら削除・再登録をスキップする
@@ -946,6 +950,13 @@ function Picker:_setup_preview_keymaps()
         noremap = true,
         callback = function() self:_on_preview_focus() end,
     })
+    -- 閉じるキーはプレビューだけを閉じてピッカーへフォーカスを戻す
+    for _, lhs in ipairs(cfg.keymaps.close) do
+        vim.api.nvim_buf_set_keymap(buf, 'n', lhs, '', {
+            noremap = true,
+            callback = function() self:_close_preview() end,
+        })
+    end
     -- 次回の再設定で削除できるよう、今回登録した lhs をバッファ側に保存する
     vim.api.nvim_buf_set_var(buf, 'bufctl_preview_keymaps', registered)
 end
