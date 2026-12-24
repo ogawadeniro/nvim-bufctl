@@ -41,7 +41,7 @@ use {
 
 ```vim
 Plug 'ogawadeniro/nvim-bufctl'
-" Then run :PlugInstall (or restart Neovim).
+" Then run :PlugInstall and restart Neovim.
 ```
 
 **vim.pack.add** (Neovim 0.12+ built-in)
