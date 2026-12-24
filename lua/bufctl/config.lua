@@ -47,8 +47,8 @@ local defaults = {
     highlights = {
         -- カレントバッファの名前を下線にする
         current = { underline = true },
-        -- 変更ありバッファの名前を太字にする
-        modified = { bold = true },
+        -- 変更ありバッファの名前を黄色にする (ベース色より優先される)
+        modified = { fg = '#f9e2af' },
         -- 端末バッファの名前の色
         term = { fg = '#a6e3a1' },
         -- 無名バッファ (No Name) の名前の色

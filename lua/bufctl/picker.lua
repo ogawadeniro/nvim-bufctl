@@ -868,8 +868,8 @@ function Picker:_render(rows)
 
     for i, row in ipairs(rows) do
         local item = self.items[i]
-        -- 名前のハイライト: ベース色 (通常/端末/無名) と属性 (カレント=下線/変更あり=太字) の
-        -- 組み合わせを1つのグループにまとめて extmark で付与する
+        -- 名前のハイライト: ベース色 (通常/端末/無名) と状態スタイル
+        -- (カレント=下線/変更あり=黄色) を組み合わせて1つのグループにまとめ extmark で付与する
         local name_hl = name_hl_group(item)
         vim.api.nvim_buf_set_extmark(self.bufnr, ICON_NS, i - 1, row.name_start, {
             end_col = row.name_end,
