@@ -174,7 +174,8 @@ end
 -- matchadd とハイライトグループの定義 (pattern ベースの簡易着色)
 function Picker:_apply_highlights()
     vim.fn.clearmatches(self.winid)
-    vim.fn.matchadd('BufCtlNoFile', '\\v(No Name|Term: .+)$', 11, 5)
+    -- 無名バッファのみ着色 (名前なし行の見た目を分かりやすくする)
+    vim.fn.matchadd('BufCtlNoFile', '\\vNo Name$', 11, 5)
     vim.fn.matchadd('BufCtlIndicator', '\\v^▶', 10, 7)
     vim.fn.matchadd('BufCtlModified', '\\v', 10, 8)
 
@@ -198,6 +199,8 @@ function Picker:_setup_cursor()
     vim.opt.guicursor = "a:ver1"
     vim.wo[self.winid].winhighlight = "Cursor:NormalFloat"
     vim.wo[self.winid].cursorline = true
+    -- 余白列を表示しない (初回オープン時から一貫させる)
+    vim.api.nvim_set_option_value('signcolumn', 'no', { win = self.winid })
 
     -- 再オープン時に重複登録しないよう、既存のバッファローカル autocmd を消してから登録
     vim.api.nvim_clear_autocmds({
@@ -290,7 +293,9 @@ function Picker:_refresh_after_delete()
         height = #self.items,
         width = self.longest + 2,
     })
-    vim.api.nvim_set_option_value('signcolumn', 'no', { win = self.winid })
+    -- 行数が減ってカーソルが範囲外にならないよう、有効範囲にクランプして設定する
+    local row = math.min(vim.fn.line('.'), #self.items)
+    vim.api.nvim_win_set_cursor(self.winid, { row, 0 })
 end
 
 return Picker
