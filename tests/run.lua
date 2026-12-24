@@ -6221,21 +6221,42 @@ suite("doc/bufctl.txt", function()
     "利用可能な高さより高い場合の挙動が記載されている")
   assert_true(content:find("画面幅を超える場合は", 1, true) ~= nil,
     "画面幅より広い場合の挙動が記載されている")
-  -- プレビューのスクロールと閉じるキーの仕様が記載されているか確認する
-  assert_true(content:find("全行が読み込まれる", 1, true) ~= nil,
+  -- プレビュー節だけを抜き出し、ピッカーのキーマップ表ではなく説明文を検証する
+  local preview_start = content:find("プレビュー (デフォルト `p`)", 1, true)
+  -- 目次にも同名の項目があるため、プレビュー節より後ろの見出しを探す
+  local preview_end = preview_start and content:find("6. コマンドと API", preview_start, true) or nil
+  assert_true(preview_start ~= nil and preview_end ~= nil and preview_start < preview_end,
+    "プレビュー節を切り出せる")
+  local preview_section = content:sub(preview_start or 1, (preview_end or #content) - 1)
+  assert_true(preview_section:find("全行が読み込まれる", 1, true) ~= nil,
     "プレビューが対象バッファの全行を読み込むことが記載されている")
-  assert_true(content:find("スクロールできます", 1, true) ~= nil,
+  assert_true(preview_section:find("スクロールできます", 1, true) ~= nil,
     "プレビューをスクロールできることが記載されている")
-  assert_true(content:find("`q` / `<Esc>`", 1, true) ~= nil,
-    "プレビューの閉じるキーが記載されている")
-  assert_true(content:find("プレビューだけを閉じてピッカーへフォーカスを戻せます", 1, true) ~= nil,
+  assert_true(preview_section:find("`keymaps.close`", 1, true) ~= nil,
+    "プレビュー節に keymaps.close の説明が記載されている")
+  assert_true(preview_section:find("`q` / `<Esc>`", 1, true) ~= nil,
+    "プレビュー節に閉じるキーのデフォルトが記載されている")
+  assert_true(preview_section:find("プレビューだけを閉じてピッカーへフォーカスを戻せます", 1, true) ~= nil,
     "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
-  -- 英語のままの文言が残っていないか確認する
-  assert_true(content:find("Introduction", 1, true) == nil,
-    "見出しが日本語化されている")
-  assert_true(content:find("Set to false to suppress", 1, true) == nil,
-    "例のコメントが日本語化されている")
+  -- 英語のままの見出しや説明文が残っていないか確認する
+  local english_leftovers = {
+    "Introduction",
+    "Requirements",
+    "Installation",
+    "Setup",
+    "Keymaps",
+    "Commands and API",
+    "Configuration notes",
+    "Health check",
+    "Set to false to suppress",
+    "focusable floating window",
+    "left-aligned title",
+  }
+  for _, phrase in ipairs(english_leftovers) do
+    assert_true(content:find(phrase, 1, true) == nil,
+      "英語の文言 '" .. phrase .. "' が残っていない")
+  end
 end)
 
 ----------------------------------------------------------------------
