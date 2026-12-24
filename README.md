@@ -66,7 +66,7 @@ require('bufctl').setup({
     term    = "",
     file    = "",
     current = "▶",
-    modified = "",
+    modified = "", -- Accepted for compatibility; not used for rendering.
   },
   keymaps = {
     open   = '<leader>b',
@@ -142,15 +142,21 @@ When multiple open buffers share the same file name, the picker shows them with 
 
 Icon strings should not contain leading or trailing spaces; the plugin adds
 the spacing when rendering rows. Each row begins with two fixed cells: the
-first cell holds `current` or a space, and the second cell holds `modified` or
-a space. The buffer icon (`dir`, `term`, or `file`) comes immediately after
+first cell holds `current` or a space, and the second cell is a separator
+space. The buffer icon (`dir`, `term`, or `file`) comes immediately after
 those two cells and is followed by a space before the buffer name, so the
-file-type icon column lines up on every row. `current` and `modified` are used
-only in these leading slots and have no extra trailing space. Because rows are
-assembled by simple string concatenation, `current` and `modified` must each
-be a single display cell wide (taking `ambiwidth` into account); if a wider
-value is used, the file-type icon column will not line up. Trailing spaces on
-any icon add extra spacing.
+file-type icon column lines up on every row. `current` is used only in the
+leading slot and has no extra trailing space. Because rows are assembled by
+simple string concatenation, `current` must be one display cell wide (taking
+`ambiwidth` into account); if a wider value is used, the file-type icon
+column will not line up. Trailing spaces on any icon add extra spacing.
+
+Modified buffers are shown by coloring the buffer name yellow instead of
+showing an icon; set the color with `highlights.modified` (default
+`#f9e2af`). This color takes precedence over the green terminal name
+(`highlights.term`) and the `No Name` highlight (`highlights.nofile`).
+`icons.modified` is still accepted for compatibility but is not used for
+rendering.
 
 You can also open the picker programmatically or via a command:
 
