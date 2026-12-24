@@ -147,12 +147,12 @@ spacing.
 Buffer state is shown by styling the buffer name rather than by an extra
 icon or leading slot:
 
-| State | Appearance |
-|---|---|
-| Current buffer | underlined buffer name |
-| Modified buffer | yellow buffer name (default `#f9e2af`) |
-| Terminal buffer | green buffer name |
-| No name buffer | disabled/muted color buffer name (displayed as `No Name`) |
+| State           | Appearance                                                |
+| --------------- | --------------------------------------------------------- |
+| Current buffer  | underlined buffer name                                    |
+| Modified buffer | yellow buffer name (default `#f9e2af`)                    |
+| Terminal buffer | green buffer name                                         |
+| No name buffer  | disabled/muted color buffer name (displayed as `No Name`) |
 
 These styles can be combined: the base color comes from the terminal or No
 Name style, and current (underline) and modified (yellow) styles are applied
