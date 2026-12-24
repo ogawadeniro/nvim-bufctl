@@ -41,14 +41,13 @@ use {
 
 ```vim
 Plug 'ogawadeniro/nvim-bufctl'
-" Restart Neovim or run:
-" :luafile %
+" Then run :PlugInstall (or restart Neovim).
 ```
 
-**vim.pack.add** (Neovim built-in)
+**vim.pack.add** (Neovim 0.12+ built-in)
 
 ```lua
-vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
+vim.pack.add({ 'https://github.com/ogawadeniro/nvim-bufctl' })
 ```
 
 ## Setup

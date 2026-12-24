@@ -53,8 +53,8 @@ vim-plug: >
     Plug 'ogawadeniro/nvim-bufctl'
 <
 
-vim.pack.add (Neovim built-in): >
-    vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
+vim.pack.add (Neovim 0.12+ built-in): >
+    vim.pack.add({ 'https://github.com/ogawadeniro/nvim-bufctl' })
 <
 
 ==============================================================================

@@ -7503,6 +7503,12 @@ suite("doc/bufctl.txt", function()
     "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
 
+  -- vim.pack.add がテーブル引数形式で記載されているか確認する
+  assert_true(content:find("vim.pack.add({", 1, true) ~= nil,
+    "vim.pack.add がテーブル引数形式で記載されている")
+  assert_true(content:find("Neovim 0.12+", 1, true) ~= nil,
+    "vim.pack.add が Neovim 0.12+ でのみ利用可能であることが記載されている")
+
   -- Vim ヘルプのコードブロックが行末 > で開き、行頭 < で閉じられているか確認する
   local doc_lines = vim.fn.readfile(doc_path)
   local open_count = 0
@@ -7515,11 +7521,11 @@ suite("doc/bufctl.txt", function()
         -- ブロックの終了
         in_block = false
         close_count = close_count + 1
-      elseif line:match(">$") then
-        -- ブロック内に次の開始行が現れるのは閉じ忘れ
+      elseif line:match("%s+>$") then
+        -- ブロック内に次の開始行が現れるのは閉じ忘れ（本文を伴う行末 > のみ開始行とみなす）
         blocks_well_formed = false
       end
-    elseif line:match(">$") then
+    elseif line:match("%s+>$") then
       open_count = open_count + 1
       in_block = true
       -- 開始行の直後は空行でも閉じ行でもなくコード本体であること
