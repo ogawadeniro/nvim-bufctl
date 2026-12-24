@@ -294,7 +294,7 @@ function Picker:_refresh_after_delete()
         width = self.longest + 2,
     })
     -- 行数が減ってカーソルが範囲外にならないよう、有効範囲にクランプして設定する
-    local row = math.min(vim.fn.line('.'), #self.items)
+    local row = math.min(vim.api.nvim_win_get_cursor(self.winid)[1], #self.items)
     vim.api.nvim_win_set_cursor(self.winid, { row, 0 })
 end
 
