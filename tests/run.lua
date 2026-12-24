@@ -236,6 +236,32 @@ suite("devicons と位置情報", function()
     vim.api.nvim_buf_delete(picker.bufnr, { force = true })
   end
 
+  -- 端末バッファの行が devicons のファイル行と同じ位置に名前を表示するか確認
+  local term_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(term_buf, "term://bufctl-test//99999:/bin/zsh")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = term_buf })
+
+  local term_item
+  for _, item in ipairs(bufinfo.collect(vim.fn.win_getid())) do
+    if item.bufnr == term_buf then
+      term_item = item
+      break
+    end
+  end
+  assert_true(term_item ~= nil, "端末バッファの item が収集される")
+  if term_item then
+    assert_eq(term_item.text, "   zsh", "端末行の text が prefix + アイコン + 空白 + 名前になる")
+    assert_eq(term_item.name_start, 6, "端末行の name_start が prefix 2 + アイコン 3 + 空白 1 を指す")
+    -- 名前開始位置を表示幅で比較し、ファイル行と揃っているか確認する
+    local term_col = vim.fn.strdisplaywidth(term_item.text:sub(1, term_item.name_start - 1))
+    assert_eq(term_col, 3, "端末行の名前が 4 セル目から始まる")
+    if mock_item then
+      local file_col = vim.fn.strdisplaywidth(mock_item.text:sub(1, mock_item.name_start - 1))
+      assert_eq(term_col, file_col, "端末行とファイル行の名前開始位置が揃う")
+    end
+  end
+  vim.api.nvim_buf_delete(term_buf, { force = true })
+
   -- 後始末: モックとキャッシュを元に戻す
   vim.api.nvim_buf_delete(mock_buf, { force = true })
   package.loaded["nvim-web-devicons"] = orig_devicons
