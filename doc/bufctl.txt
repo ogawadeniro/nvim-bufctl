@@ -17,7 +17,8 @@ CONTENTS                                                *bufctl-contents*
 1. INTRODUCTION                                         *bufctl-introduction*
 
 BufCtl lists open buffers in a floating window and lets you switch,
-split, open in a new tab, or delete the selected buffer.
+split, open in a new tab, delete the selected buffer, and preview the
+selected buffer with a focusable preview window.
 
 By default the picker is opened with `<leader>b` (see |bufctl-keymaps|).
 
@@ -73,7 +74,8 @@ An explicit setup call is required: >
         vsplit = 'v', -- Open the selected buffer in a vertical split.
         tab    = 't', -- Open the selected buffer in a new tab.
         delete = 'D',
-        preview = 'P', -- Toggle a preview of the selected buffer.
+        preview = 'p', -- Toggle a preview of the selected buffer.
+        preview_focus = 'P', -- Toggle focus between the picker and the preview.
         help   = 'g?', -- Show the keymap help in a floating window.
         close  = { 'q', '<Esc>' }, -- Must be a table.
       },
@@ -138,7 +140,8 @@ Keymaps in the picker float window (all configurable via
   `v`            Open the selected buffer in a vertical split
   `t`            Open the selected buffer in a new tab
   `D`            Delete the selected buffer (confirms if modified)
-  `P`            Toggle a preview of the selected buffer
+  `p`            Toggle a preview of the selected buffer
+  `P`            Toggle focus between the picker and the preview
   `g?`           Show the keymap help in a floating window
   `q` / `<Esc>`  Close the picker
 
@@ -146,10 +149,12 @@ The keymap help (default `g?`) shows the currently configured keymaps in a
 floating window. Press `q`, `<Esc>`, or `g?` again to close the help and
 return to the picker.
 
-The preview (default `P`) opens a non-focusable floating window next to the
+The preview (default `p`) opens a focusable floating window next to the
 picker showing the contents of the selected buffer, and updates as the
-selection moves. Press `P` again to close it. The preview closes together
-with the picker.
+selection moves. Press `p` again in either the picker or the preview to
+close it; closing the preview while it has focus returns focus to the
+picker. Press `P` (default keymaps.preview_focus) to move focus between
+the picker and the preview. The preview closes together with the picker.
 
 ==============================================================================
 6. COMMANDS AND API                                    *bufctl-commands*

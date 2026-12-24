@@ -37,7 +37,10 @@ local defaults = {
         vsplit = 'v',
         tab = 't',
         delete = 'D',
-        preview = 'P',
+        -- 選択バッファのプレビュー表示を切り替えるキー
+        preview = 'p',
+        -- ピッカーとプレビューの間でフォーカスを切り替えるキー
+        preview_focus = 'P',
         help = 'g?',
         close = { 'q', '<Esc>' },
     },

@@ -114,6 +114,28 @@ end
 -- テストから配置計算を検証できるよう内部関数として公開する
 Picker._preview_geometry = preview_geometry
 
+-- フロートではない通常ウィンドウかどうか
+local function is_normal_window(winid)
+    return type(winid) == 'number' and winid > 0
+        and vim.api.nvim_win_is_valid(winid)
+        and vim.api.nvim_win_get_config(winid).relative == ''
+end
+
+-- プレビューにフォーカスがある状態で開かれたときの戻り先を求める
+-- 直前のウィンドウがフロートでなければそれを優先し、フロート以外の通常ウィンドウを探す
+local function fallback_pre_winid()
+    local alt_winid = vim.fn.win_getid(vim.fn.winnr('#'))
+    if is_normal_window(alt_winid) then
+        return alt_winid
+    end
+    for _, winid in ipairs(vim.api.nvim_list_wins()) do
+        if is_normal_window(winid) then
+            return winid
+        end
+    end
+    return nil
+end
+
 function Picker.new()
     local self = setmetatable({}, Picker)
     -- 前回のピッカー情報をグローバルから引き継ぐ (再表示時に再利用)
@@ -136,6 +158,21 @@ function Picker.new()
     local picker_win_ok = self.winid ~= nil and vim.api.nvim_win_is_valid(self.winid)
     local preview_win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
     local preview_buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
+    -- プレビューにフォーカスがあるかは掃除より前に判定して保持する
+    -- (掃除でピッカーへフォーカスが戻ると判定できなくなるため)
+    local current_win = vim.api.nvim_get_current_win()
+    local from_preview = preview_win_ok and current_win == self.preview_winid
+    -- 保存済みの戻り先が無効ならクリアしておく
+    local saved_pre_winid = vim.g.bufctl_pre_winid
+    if not is_normal_window(saved_pre_winid) then
+        saved_pre_winid = nil
+        vim.g.bufctl_pre_winid = nil
+    end
+    -- ピッカーが無効なら保存していた戻り先も掃除する
+    if not picker_win_ok then
+        saved_pre_winid = nil
+        vim.g.bufctl_pre_winid = nil
+    end
     if not (picker_win_ok and preview_win_ok and preview_buf_ok) then
         -- ピッカーが無効なら孤立プレビューとして破棄し、バッファ無効時も作り直せるようにする
         self:_close_preview()
@@ -147,8 +184,22 @@ function Picker.new()
     if self.help_winid and vim.api.nvim_get_current_win() == self.help_winid then
         self:_close_help(true)
     end
+    -- プレビューにフォーカスがある状態で新しい Picker が作られたら、戻り先を確保してから
+    -- プレビューを閉じ、ピッカーへフォーカスを戻す (pre_winid にプレビューを採用しない)
+    local preview_pre_winid = nil
+    if from_preview then
+        -- ピッカー表示中に保持していた元の通常ウィンドウを優先し、無ければフォールバックする
+        preview_pre_winid = saved_pre_winid or fallback_pre_winid()
+        self:_close_preview()
+    end
     -- ピッカーを開く直前のウィンドウ (Enter で戻る先)
-    self.pre_winid = vim.fn.win_getid()
+    if from_preview then
+        self.pre_winid = preview_pre_winid or fallback_pre_winid() or vim.fn.win_getid()
+        -- open() でピッカーをトグルで閉じず、フォーカスを当て直すためのフラグ
+        self._from_preview_focus = true
+    else
+        self.pre_winid = vim.fn.win_getid()
+    end
     return self
 end
 
@@ -229,8 +280,12 @@ end
 
 -- ピッカーを開く。既にアクティブなら閉じて終了する (トグル)
 function Picker:open()
+    -- プレビューにフォーカスがある状態から開かれた場合 (Picker.new でプレビューを閉じ済み) は
+    -- トグルで閉じずにピッカーへフォーカスを当て直す
+    local from_preview = self._from_preview_focus
+    self._from_preview_focus = nil
     -- アクティブな状態で再度開かれたら、一覧収集より先に閉じて終了する
-    if self:_is_active() then
+    if not from_preview and self:_is_active() then
         self:close()
         return
     end
@@ -245,7 +300,7 @@ function Picker:open()
     -- 描画行はウィンドウ作成と描画で共有する
     local rows = self:_layout()
     -- アクティブな状態で再度開かれた場合は閉じるため、描画処理は続けない
-    if not self:_ensure_window(rows) then
+    if not self:_ensure_window(rows, from_preview) then
         return
     end
 
@@ -272,6 +327,8 @@ function Picker:close()
     end
     self.bufnr = nil
     self.winid = nil
+    -- ピッカーを閉じたら保存した戻り先もクリアする
+    vim.g.bufctl_pre_winid = nil
 end
 
 -- ヘルプウィンドウを閉じてバッファを破棄する
@@ -340,6 +397,8 @@ function Picker:_on_picker_win_closed(closed_winid)
     self:_close_help(false)
     self.bufnr = nil
     self.winid = nil
+    -- 外部クローズ時も保存した戻り先をクリアする
+    vim.g.bufctl_pre_winid = nil
 end
 
 -- バッファとウィンドウが共に有効か
@@ -423,11 +482,12 @@ end
 
 -- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
 -- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
-function Picker:_ensure_window(rows)
+-- @param skip_toggle boolean?: true のときアクティブでもトグルで閉じない
+function Picker:_ensure_window(rows, skip_toggle)
     local is_shown = self:_is_valid()
     local cfg = config.get()
 
-    if self:_is_active() then
+    if not skip_toggle and self:_is_active() then
         -- 再度 <leader>b されたら閉じる (トグル)
         self:close()
         return false
@@ -443,6 +503,8 @@ function Picker:_ensure_window(rows)
             col = placement.col,
         })
         vim.fn.win_gotoid(self.winid)
+        -- Enter の戻り先を新しい Picker インスタンスへ引き継げるよう保存する
+        vim.g.bufctl_pre_winid = self.pre_winid
         return true
     end
 
@@ -474,6 +536,7 @@ function Picker:_ensure_window(rows)
     -- グローバルに保存して再表示時に再利用できるようにする
     vim.g.bufctl_bufnr = bufnr
     vim.g.bufctl_winid = winid
+    vim.g.bufctl_pre_winid = self.pre_winid
     -- ピッカーが外部から閉じられた場合にプレビューやヘルプを残さないよう監視する
     vim.api.nvim_clear_autocmds({
         group = augroup,
@@ -610,6 +673,10 @@ function Picker:_setup_keymaps()
         noremap = true,
         callback = function() self:_on_preview() end,
     })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.preview_focus, "", {
+        noremap = true,
+        callback = function() self:_on_preview_focus() end,
+    })
     vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.help, "", {
         noremap = true,
         callback = function() self:_on_help() end,
@@ -619,6 +686,48 @@ function Picker:_setup_keymaps()
             callback = function() self:close() end,
         })
     end
+    -- 再オープン時にもプレビュー側のフォーカスキーを最新設定へ追従させる
+    self:_setup_preview_keymaps()
+end
+
+-- プレビュー内のキーマップ設定 (表示トグルとフォーカス切り替え)
+function Picker:_setup_preview_keymaps()
+    local buf = self.preview_bufnr
+    if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+        return
+    end
+    local cfg = config.get()
+    local registered = { cfg.keymaps.preview, cfg.keymaps.preview_focus }
+    -- 前回プラグインが登録したキーだけを削除し、ftplugin などのバッファローカルマップは残す
+    local old_ok, old_lhs_list = pcall(vim.api.nvim_buf_get_var, buf, 'bufctl_preview_keymaps')
+    -- 保存済み lhs が新設定と同じなら削除・再登録をスキップする
+    if old_ok and type(old_lhs_list) == 'table' and #old_lhs_list == #registered then
+        local same = true
+        for i, lhs in ipairs(registered) do
+            if old_lhs_list[i] ~= lhs then
+                same = false
+                break
+            end
+        end
+        if same then
+            return
+        end
+    end
+    if old_ok and type(old_lhs_list) == 'table' then
+        for _, lhs in ipairs(old_lhs_list) do
+            pcall(vim.api.nvim_buf_del_keymap, buf, 'n', lhs)
+        end
+    end
+    vim.api.nvim_buf_set_keymap(buf, 'n', cfg.keymaps.preview, '', {
+        noremap = true,
+        callback = function() self:_on_preview() end,
+    })
+    vim.api.nvim_buf_set_keymap(buf, 'n', cfg.keymaps.preview_focus, '', {
+        noremap = true,
+        callback = function() self:_on_preview_focus() end,
+    })
+    -- 次回の再設定で削除できるよう、今回登録した lhs をバッファ側に保存する
+    vim.api.nvim_buf_set_var(buf, 'bufctl_preview_keymaps', registered)
 end
 
 -- キーマップヘルプの表示行を生成する
@@ -635,6 +744,7 @@ function Picker:_help_lines()
         { key = keymaps.tab, desc = '新しいタブで開く' },
         { key = keymaps.delete, desc = 'バッファを削除' },
         { key = keymaps.preview, desc = 'バッファをプレビュー表示' },
+        { key = keymaps.preview_focus, desc = 'ピッカーとプレビューを行き来' },
         { key = keymaps.help, desc = 'キーマップヘルプを表示' },
         { key = close_keys, desc = 'ピッカーを閉じる' },
     }
@@ -748,6 +858,8 @@ function Picker:_render_preview(item)
         width = geo.width,
         height = geo.height,
     })
+    -- 再表示やキー変更時にもプレビュー側のフォーカスキーを最新にする
+    self:_setup_preview_keymaps()
 end
 
 -- プレビューが開いていれば選択行のバッファへ追従させ、対象が無ければ閉じる
@@ -770,17 +882,18 @@ function Picker:_update_preview()
     self:_render_preview(item)
 end
 
--- P: 選択中バッファのプレビューをトグル表示する
+-- p: 選択中バッファのプレビューをトグル表示する
 function Picker:_on_preview()
-    local item = self:_selected_item()
-    if not item then
-        return
-    end
     -- 外部操作で無効になったプレビュー状態を掃除する
     self:_cleanup_invalid_preview()
     -- 既に開いていれば閉じて終わる (トグル)
+    -- プレビュー側から呼ばれた場合も選択行を参照せずに閉じる
     if self.preview_winid then
         self:_close_preview()
+        return
+    end
+    local item = self:_selected_item()
+    if not item then
         return
     end
 
@@ -797,13 +910,13 @@ function Picker:_on_preview()
     vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
 
     local cfg = config.get()
-    -- focusable=false にしてフォーカスはピッカーのまま維持する
+    -- focusable=true でフォーカス移動を許可する (enter=false なので開いた直後はピッカーのまま)
     local winid = vim.api.nvim_open_win(bufnr, false, {
         width = geo.width,
         height = geo.height,
         row = geo.row,
         col = geo.col,
-        focusable = false,
+        focusable = true,
         border = cfg.window.border,
         style = cfg.window.style,
         relative = 'editor',
@@ -812,8 +925,29 @@ function Picker:_on_preview()
     self.preview_winid = winid
     self.preview_bufnr = bufnr
     self:_store_preview_state()
-    -- filetype の反映も含めて描画する
+    -- filetype の反映とキーマップ設定も含めて描画する
     self:_render_preview(item)
+end
+
+-- P: ピッカーとプレビューの間でフォーカスを切り替える
+function Picker:_on_preview_focus()
+    -- 外部操作で無効になったプレビュー状態を掃除する
+    self:_cleanup_invalid_preview()
+    -- プレビューが無い・無効なら何もせず現在のフォーカスを維持する
+    if not (self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid)
+        and self.preview_bufnr and vim.api.nvim_buf_is_valid(self.preview_bufnr)) then
+        return
+    end
+    local current = vim.api.nvim_get_current_win()
+    if current == self.preview_winid then
+        -- プレビューにいる場合はピッカーへ戻る
+        if self.winid and vim.api.nvim_win_is_valid(self.winid) then
+            vim.fn.win_gotoid(self.winid)
+        end
+    elseif self.winid and vim.api.nvim_win_is_valid(self.winid) and current == self.winid then
+        -- ピッカーにいる場合はプレビューへ移動する
+        vim.fn.win_gotoid(self.preview_winid)
+    end
 end
 
 -- Enter: 選択行のバッファに移動
