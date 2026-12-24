@@ -89,7 +89,7 @@ An explicit setup call is required: >
       },
       highlights = {
         current  = { underline = true }, -- Underline the current buffer name.
-        modified = { bold = true }, -- Bold the name of modified buffers.
+        modified = { fg = '#f9e2af' }, -- Yellow name for modified buffers.
         term     = { fg = '#a6e3a1' }, -- Green name for terminal buffers.
         nofile   = { fg = '#6c7086' }, -- Muted color for No Name buffers.
       },
@@ -225,14 +225,15 @@ icon or leading slot:
 
   State              Appearance ~
   Current buffer     underlined buffer name
-  Modified buffer    bold buffer name
+  Modified buffer    yellow buffer name (default `#f9e2af`)
   Terminal buffer    green buffer name
   No name buffer     disabled/muted color buffer name (displayed as `No Name`)
 
-These styles can be combined: the color comes from the terminal or No Name
-base, and current (underline) and modified (bold) attributes are added on
-top. For example, a current modified buffer has an underlined bold name,
-and a modified terminal buffer has a green bold name. Configure them with
+These styles can be combined: the base color comes from the terminal or No
+Name style, and current (underline) and modified (yellow) styles are applied
+on top. For example, a current modified buffer has an underlined yellow name,
+and a modified terminal buffer has a yellow name. A modified buffer is
+yellow even when it is a terminal or No Name buffer. Configure them with
 `highlights.current`, `highlights.modified`, `highlights.term`, and
 `highlights.nofile`.
 
