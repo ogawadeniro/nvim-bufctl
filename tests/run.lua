@@ -90,6 +90,9 @@ suite("config.lua", function()
   assert_eq(cfg.window.col, false, "デフォルト window.col は false (自動配置)")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
   assert_eq(cfg.keymaps.open, "<leader>b", "デフォルト keymaps.open は <leader>b")
+  assert_eq(cfg.keymaps.split, "s", "デフォルト keymaps.split は s")
+  assert_eq(cfg.keymaps.vsplit, "v", "デフォルト keymaps.vsplit は v")
+  assert_eq(cfg.keymaps.tab, "t", "デフォルト keymaps.tab は t")
 
   -- setup() によるマージ
   config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
@@ -99,8 +102,18 @@ suite("config.lua", function()
   assert_eq(merged.window.border, "single", "setup() で window.border を上書きできる")
   assert_eq(merged.window.anchor, "SW", "上書きしていない window 項目はデフォルトのまま")
 
-  -- 他のテスト用にデフォルトに戻す
-  config.setup({ icons = { dir = "󰉋" }, window = { border = "rounded" } })
+  -- setup() の再呼び出しでは前回の上書きを引き継がない
+  config.setup({ window = { anchor = "NW" } })
+  local re_setup = config.get()
+  assert_eq(re_setup.icons.dir, "󰉋", "再呼び出しで前回の icons.dir 上書きが消える")
+  assert_eq(re_setup.window.border, "rounded", "再呼び出しで前回の window.border 上書きが消える")
+  assert_eq(re_setup.window.anchor, "NW", "再呼び出しの今回指定は反映される")
+
+  -- setup({}) で全デフォルトに戻る
+  config.setup({})
+  local reset = config.get()
+  assert_eq(reset.window.anchor, "SW", "setup({}) で window.anchor がデフォルトに戻る")
+  assert_eq(reset.icons.dir, "󰉋", "setup({}) で icons.dir がデフォルトに戻る")
 end)
 
 ----------------------------------------------------------------------
@@ -1011,6 +1024,216 @@ suite("picker.lua (削除後処理)", function()
 end)
 
 ----------------------------------------------------------------------
+-- Picker から分割・タブで開くキーマップ
+----------------------------------------------------------------------
+suite("picker.lua (分割・タブで開く)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_buf = vim.api.nvim_win_get_buf(orig_win)
+  local orig_tab = vim.api.nvim_get_current_tabpage()
+  local orig_win_count = #vim.api.nvim_list_wins()
+  local orig_tab_count = #vim.api.nvim_list_tabpages()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 開く対象のバッファを用意する
+  local target_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(target_buf, "open_target.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+  -- 追加したタブ・ウィンドウを閉じて元の状態に戻す
+  local function reset_windows()
+    for _, tab in ipairs(vim.api.nvim_list_tabpages()) do
+      if tab ~= orig_tab and vim.api.nvim_tabpage_is_valid(tab) then
+        vim.api.nvim_set_current_tabpage(tab)
+        vim.cmd("tabclose!")
+      end
+    end
+    vim.api.nvim_set_current_tabpage(orig_tab)
+    for _, win in ipairs(vim.api.nvim_list_wins()) do
+      if win ~= orig_win and vim.api.nvim_win_is_valid(win) then
+        vim.api.nvim_win_close(win, true)
+      end
+    end
+    vim.fn.win_gotoid(orig_win)
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+  end
+
+  -- キー操作を実行してピッカーを閉じ、対象バッファを現在のウィンドウに開く
+  local function run_action(key)
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    local picker_bufnr = picker.bufnr
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), key .. " 用のピッカーが開く")
+
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+        break
+      end
+    end
+    assert_true(target_row ~= nil, key .. " 用の対象バッファが一覧に含まれる")
+    if target_row then
+      vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+    end
+
+    -- バッファローカルのキーマップにコールバックが登録されている
+    local map = vim.fn.maparg(key, "n", false, true)
+    assert_true(type(map) == "table" and type(map.callback) == "function",
+      key .. " のキーマップが登録されている")
+    if type(map) == "table" and type(map.callback) == "function" then
+      map.callback()
+    end
+
+    assert_true(not vim.api.nvim_win_is_valid(picker_winid), key .. " 実行後にピッカーが閉じる")
+    assert_eq(vim.api.nvim_get_current_buf(), target_buf, key .. " 実行後に選択バッファがカレントになる")
+    assert_eq(vim.fn.winbufnr(orig_win), orig_buf, key .. " 実行後も元のウィンドウのバッファは置き換わらない")
+    if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+      vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+    end
+  end
+
+  -- s: 水平分割
+  run_action("s")
+  assert_eq(#vim.api.nvim_list_wins(), orig_win_count + 1, "s でウィンドウが1つ増える")
+  local split_pos = vim.api.nvim_win_get_position(vim.api.nvim_get_current_win())
+  local orig_pos = vim.api.nvim_win_get_position(orig_win)
+  assert_eq(split_pos[2], orig_pos[2], "s は左右位置が揃う水平分割になる")
+  reset_windows()
+
+  -- v: 垂直分割
+  run_action("v")
+  assert_eq(#vim.api.nvim_list_wins(), orig_win_count + 1, "v でウィンドウが1つ増える")
+  local vsplit_pos = vim.api.nvim_win_get_position(vim.api.nvim_get_current_win())
+  local vsplit_orig_pos = vim.api.nvim_win_get_position(orig_win)
+  assert_eq(vsplit_pos[1], vsplit_orig_pos[1], "v は上下位置が揃う垂直分割になる")
+  reset_windows()
+
+  -- t: 新しいタブ
+  run_action("t")
+  assert_eq(#vim.api.nvim_list_tabpages(), orig_tab_count + 1, "t でタブが1つ増える")
+  assert_true(vim.api.nvim_get_current_tabpage() ~= orig_tab, "t で新しいタブがカレントになる")
+  reset_windows()
+
+  -- 後始末: 追加したタブ・ウィンドウ・バッファとグローバルを元に戻す
+  reset_windows()
+  vim.api.nvim_buf_delete(target_buf, { force = true })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+end)
+
+----------------------------------------------------------------------
+-- Picker のカスタムキーマップと再設定
+----------------------------------------------------------------------
+suite("picker.lua (キーマップ再設定)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_buf = vim.api.nvim_win_get_buf(orig_win)
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 開く対象のバッファを用意する
+  local target_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(target_buf, "custom_key_target.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+  -- 対象バッファを選択した状態でピッカーを開く
+  local function open_at_target()
+    local picker = Picker.new()
+    picker:open()
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+        break
+      end
+    end
+    assert_true(target_row ~= nil, "対象バッファが一覧に含まれる")
+    if target_row then
+      vim.api.nvim_win_set_cursor(picker.winid, { target_row, 0 })
+    end
+    return picker
+  end
+
+  -- カスタムキーに変更するとそのキーだけが登録される
+  config.setup({ keymaps = { split = "x", vsplit = "y", tab = "z" } })
+  local picker = open_at_target()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  for _, key in ipairs({ "x", "y", "z" }) do
+    local map = vim.fn.maparg(key, "n", false, true)
+    assert_true(type(map) == "table" and type(map.callback) == "function",
+      "カスタムキー " .. key .. " のコールバックが登録される")
+  end
+  for _, key in ipairs({ "s", "v", "t" }) do
+    assert_eq(vim.fn.maparg(key, "n"), "", "デフォルトキー " .. key .. " は登録されない")
+  end
+
+  -- カスタムキーを実行すると分割で開き、元のウィンドウのバッファは変わらない
+  local xmap = vim.fn.maparg("x", "n", false, true)
+  if type(xmap) == "table" and type(xmap.callback) == "function" then
+    xmap.callback()
+  end
+  assert_true(not vim.api.nvim_win_is_valid(picker_winid), "カスタムキー実行後にピッカーが閉じる")
+  assert_eq(vim.api.nvim_get_current_buf(), target_buf, "カスタム split キーで選択バッファが開く")
+  assert_eq(vim.fn.winbufnr(orig_win), orig_buf, "分割後も元のウィンドウのバッファは置き換わらない")
+
+  -- 後始末: 追加されたウィンドウを閉じて元のウィンドウへ戻す (ピッカーバッファは再利用させる)
+  local split_win = vim.api.nvim_get_current_win()
+  if split_win ~= orig_win and vim.api.nvim_win_is_valid(split_win) then
+    vim.api.nvim_win_close(split_win, true)
+  end
+  vim.fn.win_gotoid(orig_win)
+
+  -- setup({}) でデフォルトに戻して同じピッカーバッファを開き直すと、古いカスタムキーが残らない
+  config.setup({})
+  picker = open_at_target()
+  for _, key in ipairs({ "x", "y", "z" }) do
+    assert_eq(vim.fn.maparg(key, "n"), "", "再設定後に旧カスタムキー " .. key .. " が残らない")
+  end
+  for _, key in ipairs({ "s", "v", "t" }) do
+    local map = vim.fn.maparg(key, "n", false, true)
+    assert_true(type(map) == "table" and type(map.callback) == "function",
+      "再設定後にデフォルトキー " .. key .. " が再登録される")
+  end
+
+  -- 後始末: ピッカー・テスト用バッファ・設定・グローバルを元に戻す
+  picker:close()
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  vim.api.nvim_buf_delete(target_buf, { force = true })
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
 -- :BufCtl コマンドと <leader>b キーマップ
 ----------------------------------------------------------------------
 suite("コマンド・キーマップ", function()
@@ -1022,6 +1245,16 @@ suite("コマンド・キーマップ", function()
 
   local map = vim.fn.maparg("<leader>b", "n")
   assert_true(map ~= "", "<leader>b キーマップが登録されている")
+
+  -- keymaps.open を変更して再 setup すると前回のマップが削除される
+  require("bufctl").setup({ keymaps = { open = "<leader>p" } })
+  assert_eq(vim.fn.maparg("<leader>b", "n"), "", "再 setup で前回の <leader>b マップが削除される")
+  assert_true(vim.fn.maparg("<leader>p", "n") ~= "", "新しい <leader>p マップが登録される")
+
+  -- 後始末: デフォルトに戻すと古いマップが消えてデフォルトが復活する
+  require("bufctl").setup()
+  assert_eq(vim.fn.maparg("<leader>p", "n"), "", "デフォルトに戻すと <leader>p マップが削除される")
+  assert_true(vim.fn.maparg("<leader>b", "n") ~= "", "デフォルトに戻すと <leader>b マップが再登録される")
 end)
 
 ----------------------------------------------------------------------

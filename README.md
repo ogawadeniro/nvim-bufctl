@@ -2,7 +2,7 @@
 
 A minimal Neovim plugin to list and switch between open buffers via a floating window picker.
 
-Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `D` to delete, or `q` to close.
+Open the picker with `<leader>b` (configurable), then press `<Enter>` to jump, `s` to open in a horizontal split, `v` to open in a vertical split, `t` to open in a new tab, `D` to delete, or `q` / `<Esc>` to close.
 
 ## Requirements
 
@@ -64,6 +64,9 @@ require('bufctl').setup({
   keymaps = {
     open   = '<leader>b',
     select = '<Enter>',
+    split  = 's', -- Open the selected buffer in a horizontal split.
+    vsplit = 'v', -- Open the selected buffer in a vertical split.
+    tab    = 't', -- Open the selected buffer in a new tab.
     delete = 'D',
     close  = {"q", "<Esc>"}, -- Must be a table.
   },
@@ -82,6 +85,8 @@ require('bufctl').setup({
 `row` / `col` are relative to `anchor` (default `'SW'`): with `SW`, `row` is the window's bottom edge and `col` its left edge. To place the picker at the top-left instead, set `anchor = 'NW'` with e.g. `row = 1, col = 1`. Passing `row = false` / `col = false` returns to the automatic placement (`row = lines - 2`, `col = 0`).
 
 All fields shown above are the defaults — omit any key to keep the default.
+
+Calling `setup()` again rebuilds the configuration from the defaults merged with the options of that call, so overrides from a previous `setup()` are not carried over. Calling `setup({})` resets everything to the defaults.
 
 When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
