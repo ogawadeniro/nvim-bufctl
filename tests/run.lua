@@ -2484,7 +2484,7 @@ suite("picker.lua (キーマップヘルプ)", function()
     for _, lhs in ipairs(cfg.keymaps.close) do
       assert_true(content:find(lhs, 1, true) ~= nil, prefix .. "に close キー " .. lhs .. " が含まれる")
     end
-    -- バッファ状態ごとの文字スタイル/色の説明が含まれる
+    -- バッファ状態のラベル行はあるが、説明単語は書かず実際のスタイルを extmark で付ける
     local styles_idx = nil
     for i, line in ipairs(help_lines) do
       if line == "Buffer styles:" then
@@ -2496,13 +2496,56 @@ suite("picker.lua (キーマップヘルプ)", function()
       assert_true(styles_idx > 1 and help_lines[styles_idx - 1] == "",
         prefix .. "の Buffer styles: の直前に空行が1行入る")
     end
-    for _, keyword in ipairs({
-      "Current buffer", "Modified buffer", "Terminal buffer", "No name buffer",
+    for _, forbidden in ipairs({
       "underlined", "yellow", "green", "muted/disabled color",
     }) do
-      assert_true(content:find(keyword, 1, true) ~= nil,
-        prefix .. "にバッファスタイル説明 " .. keyword .. " が含まれる")
+      assert_true(content:find(forbidden, 1, true) == nil,
+        prefix .. "に説明単語 " .. forbidden .. " は含まれない")
     end
+    local help_ns = vim.api.nvim_create_namespace("bufctl_help")
+    local help_marks = vim.api.nvim_buf_get_extmarks(bufnr, help_ns, 0, -1, { details = true })
+    local expected_styles = {
+      { label = "Current buffer", hl = "BufCtlNameNormalCurrent" },
+      { label = "Modified buffer", hl = "BufCtlNameNormalModified" },
+      { label = "Terminal buffer", hl = "BufCtlNameTerm" },
+      { label = "No name buffer", hl = "BufCtlNameNoFile" },
+    }
+    for _, style in ipairs(expected_styles) do
+      local label_row = nil
+      for i, line in ipairs(help_lines) do
+        if line == "  " .. style.label then
+          label_row = i
+        end
+      end
+      assert_true(label_row ~= nil, prefix .. "にラベル行 " .. style.label .. " が含まれる")
+      if label_row then
+        local expected_col = 2
+        local matched = nil
+        for _, mark in ipairs(help_marks) do
+          if mark[2] == label_row - 1 then
+            matched = mark
+          end
+        end
+        assert_true(matched ~= nil, prefix .. "の " .. style.label .. " 行に extmark が付く")
+        if matched then
+          assert_eq(matched[3], expected_col,
+            prefix .. "の " .. style.label .. " extmark は先頭インデントを含まない")
+          assert_eq(matched[4].end_col, expected_col + #style.label,
+            prefix .. "の " .. style.label .. " extmark はラベル文字列のみを覆う")
+          assert_eq(matched[4].hl_group, style.hl,
+            prefix .. "の " .. style.label .. " extmark の hl_group が一致する")
+        end
+      end
+    end
+    -- 既定のハイライト属性 (underlined / yellow / green / gray) が各ラベルに使われる
+    local current_hl = vim.api.nvim_get_hl(0, { name = "BufCtlNameNormalCurrent" })
+    assert_eq(current_hl.underline == true, true, prefix .. "の Current は下線属性")
+    local modified_hl = vim.api.nvim_get_hl(0, { name = "BufCtlNameNormalModified" })
+    assert_eq(modified_hl.fg, 0xf9e2af, prefix .. "の Modified は黄色 fg")
+    local term_hl = vim.api.nvim_get_hl(0, { name = "BufCtlNameTerm" })
+    assert_eq(term_hl.fg, 0xa6e3a1, prefix .. "の Terminal は緑 fg")
+    local nofile_hl = vim.api.nvim_get_hl(0, { name = "BufCtlNameNoFile" })
+    assert_eq(nofile_hl.fg, 0x6c7086, prefix .. "の No name はグレー fg")
   end
 
   local picker = Picker.new()
@@ -2676,6 +2719,48 @@ suite("picker.lua (キーマップヘルプ)", function()
   if ext_bufnr and vim.api.nvim_buf_is_valid(ext_bufnr) then
     vim.api.nvim_buf_delete(ext_bufnr, { force = true })
   end
+
+  -- カスタムハイライト設定がヘルプのバッファスタイルにも追従する
+  config.setup({ highlights = { modified = { fg = '#ff0000' } } })
+  local picker_hl = Picker.new()
+  picker_hl:open()
+  local hl_bufnr = picker_hl.bufnr
+  assert_true(run_buf_map(hl_bufnr, "g?"), "カスタムハイライトテスト用に g? でヘルプが開く")
+  local custom_hl_help_bufnr = picker_hl.help_bufnr
+  assert_true(custom_hl_help_bufnr ~= nil and vim.api.nvim_buf_is_valid(custom_hl_help_bufnr),
+    "カスタムハイライトテスト用のヘルプバッファが作成される")
+  if custom_hl_help_bufnr and vim.api.nvim_buf_is_valid(custom_hl_help_bufnr) then
+    local custom_lines = vim.api.nvim_buf_get_lines(custom_hl_help_bufnr, 0, -1, false)
+    local modified_row = nil
+    for i, line in ipairs(custom_lines) do
+      if line == "  Modified buffer" then
+        modified_row = i
+      end
+    end
+    assert_true(modified_row ~= nil, "カスタムハイライト用ヘルプにも Modified buffer 行がある")
+    local hl_ns = vim.api.nvim_create_namespace("bufctl_help")
+    local custom_marks = vim.api.nvim_buf_get_extmarks(custom_hl_help_bufnr, hl_ns, 0, -1,
+      { details = true })
+    local modified_mark = nil
+    for _, mark in ipairs(custom_marks) do
+      if modified_row and mark[2] == modified_row - 1 then
+        modified_mark = mark
+      end
+    end
+    assert_true(modified_mark ~= nil, "カスタムハイライト用ヘルプの Modified buffer にも extmark が付く")
+    if modified_mark then
+      assert_eq(modified_mark[4].hl_group, "BufCtlNameNormalModified",
+        "Modified buffer の extmark hl_group が一致する")
+    end
+    local custom_modified_hl = vim.api.nvim_get_hl(0, { name = "BufCtlNameNormalModified" })
+    assert_eq(custom_modified_hl.fg, 0xff0000,
+      "カスタム modified 色がヘルプの Modified buffer 表示に反映される")
+  end
+  picker_hl:close()
+  if hl_bufnr and vim.api.nvim_buf_is_valid(hl_bufnr) then
+    vim.api.nvim_buf_delete(hl_bufnr, { force = true })
+  end
+  config.setup({})
 
   -- 後始末: バッファ・設定・グローバルを元に戻す
   if vim.api.nvim_buf_is_valid(test_buf) then
