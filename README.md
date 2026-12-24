@@ -56,7 +56,7 @@ defaults:
 require('bufctl').setup({
   icons = {
     dir     = " 󰉋 ",
-    term    = "  ",
+    term    = "",
     file    = "  ",
     current = "▶",
     modified = " ",
