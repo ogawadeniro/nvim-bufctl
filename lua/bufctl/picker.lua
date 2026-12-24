@@ -1077,6 +1077,24 @@ function Picker:_help_lines()
         local pad = string.rep(' ', key_width - display_width(entry.key) + 2)
         table.insert(lines, entry.key .. pad .. entry.desc)
     end
+    -- バッファ状態ごとの文字スタイル/色の意味も英語で付記する
+    -- (キー一覧の key_width とは独立した列幅で整列させる)
+    local styles = {
+        { label = 'Current buffer', desc = 'underlined' },
+        { label = 'Modified buffer', desc = 'yellow' },
+        { label = 'Terminal buffer', desc = 'green' },
+        { label = 'No name buffer', desc = 'muted/disabled color' },
+    }
+    local style_width = 0
+    for _, style in ipairs(styles) do
+        style_width = math.max(style_width, display_width(style.label))
+    end
+    table.insert(lines, '')
+    table.insert(lines, 'Buffer styles:')
+    for _, style in ipairs(styles) do
+        local pad = string.rep(' ', style_width - display_width(style.label) + 2)
+        table.insert(lines, '  ' .. style.label .. pad .. style.desc)
+    end
     return lines
 end
 
