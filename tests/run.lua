@@ -808,8 +808,8 @@ suite("picker.lua (最大幅と省略表示)", function()
       max_display = math.max(max_display, vim.fn.strdisplaywidth(line))
     end
     local wcfg = vim.api.nvim_win_get_config(picker_winid)
-    assert_true(wcfg.width <= 20 + 2, "ウィンドウ幅が max_width + 2 以下")
-    assert_eq(wcfg.width, max_display + 2, "ウィンドウ幅が描画後の最長行の表示幅 + 2 と一致する")
+    assert_true(wcfg.width <= 20, "ウィンドウ幅が max_width 以下")
+    assert_eq(wcfg.width, max_display, "ウィンドウ幅が描画後の最長行の表示幅と一致する")
 
     -- extmark の名前範囲が描画行内に収まり、省略記号を含まないことを確認する
     local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
@@ -1013,7 +1013,7 @@ suite("picker.lua (削除後の幅再計算)", function()
 
   if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
     local before_width = vim.api.nvim_win_get_config(picker.winid).width
-    assert_eq(before_width, max_line_width() + 2, "オープン時の幅が描画後の最長行の表示幅 + 2 と一致する")
+    assert_eq(before_width, max_line_width(), "オープン時の幅が描画後の最長行の表示幅と一致する")
 
     -- 最長行のバッファを選択して削除する
     local long_row
@@ -1028,7 +1028,7 @@ suite("picker.lua (削除後の幅再計算)", function()
       vim.api.nvim_win_set_cursor(picker.winid, { long_row, 0 })
       picker:_on_delete()
       local after_width = vim.api.nvim_win_get_config(picker.winid).width
-      assert_eq(after_width, max_line_width() + 2, "削除後の幅が残りの最長行の表示幅 + 2 へ再計算される")
+      assert_eq(after_width, max_line_width(), "削除後の幅が残りの最長行の表示幅へ再計算される")
       assert_true(after_width < before_width, "最長行の削除でウィンドウ幅が縮む")
     end
   end
@@ -1406,6 +1406,16 @@ suite("picker.lua (キーマップヘルプ)", function()
   assert_eq(vim.g.bufctl_help_winid, help_winid, "ヘルプ winid がグローバルに保存される")
   assert_eq(vim.g.bufctl_help_bufnr, help_bufnr, "ヘルプ bufnr がグローバルに保存される")
   assert_eq(vim.api.nvim_get_current_win(), help_winid, "ヘルプ表示中はヘルプウィンドウがカレントになる")
+  -- ヘルプウィンドウの幅は最長行の表示幅と一致する (余白なし・最低1セル)
+  do
+    local help_lines = vim.api.nvim_buf_get_lines(help_bufnr, 0, -1, false)
+    local help_max = 0
+    for _, line in ipairs(help_lines) do
+      help_max = math.max(help_max, vim.fn.strdisplaywidth(line))
+    end
+    local help_cfg = vim.api.nvim_win_get_config(help_winid)
+    assert_eq(help_cfg.width, math.max(1, help_max), "ヘルプウィンドウ幅が最長行の表示幅と一致する")
+  end
   if help_bufnr and vim.api.nvim_buf_is_valid(help_bufnr) then
     assert_eq(vim.api.nvim_get_option_value("modifiable", { buf = help_bufnr }), false,
       "ヘルプバッファは modifiable=false")

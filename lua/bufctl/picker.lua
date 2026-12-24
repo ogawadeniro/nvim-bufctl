@@ -208,16 +208,17 @@ function Picker:_layout()
     return rows
 end
 
--- 描画後の最大表示幅からウィンドウ幅 (表示幅 + 余白2) を求める
+-- 描画後の最大表示幅からウィンドウ幅を求める (余白なし・最低1セル)
 -- @param rows table[]?: _layout() の結果。省略時は都度計算する
 function Picker:_window_width(rows)
     rows = rows or self:_layout()
     local max_width = config.get().window.max_width or 80
     local max_display = 0
     for _, row in ipairs(rows) do
-        max_display = math.max(max_display, vim.fn.strdisplaywidth(row.text))
+        -- 現在のウィンドウ幅に影響されないよう nvim_strwidth で表示幅を測る
+        max_display = math.max(max_display, vim.api.nvim_strwidth(row.text))
     end
-    return math.min(max_display, max_width) + 2
+    return math.max(1, math.min(max_display, max_width))
 end
 
 -- ピッカーを開く。既にアクティブなら閉じて終了する (トグル)
@@ -609,9 +610,11 @@ function Picker:_on_help()
     local lines = self:_help_lines()
     local max_width = 0
     for _, line in ipairs(lines) do
-        max_width = math.max(max_width, vim.fn.strdisplaywidth(line))
+        -- 現在のウィンドウ幅に影響されないよう nvim_strwidth で表示幅を測る
+        max_width = math.max(max_width, vim.api.nvim_strwidth(line))
     end
-    local width = max_width + 2
+    -- 余白なしで最長行と同じ幅にする (最低1セル確保)
+    local width = math.max(1, max_width)
     local height = #lines
 
     local bufnr = vim.api.nvim_create_buf(false, true)
