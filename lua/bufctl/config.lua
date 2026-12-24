@@ -7,7 +7,8 @@ local defaults = {
     -- 各バッファ種別に付与するアイコン文字列
     icons = {
         dir = " 󰉋 ",
-        term = "  ",
+        -- 端末アイコンは devicons と同様に前後スペースなし (区切りスペースは表示行の構築側で付与)
+        term = "",
         file = "  ",
         current = "▶",
         modified = " ",
