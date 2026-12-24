@@ -7509,23 +7509,28 @@ suite("doc/bufctl.txt", function()
   assert_true(content:find("Neovim 0.12+", 1, true) ~= nil,
     "vim.pack.add が Neovim 0.12+ でのみ利用可能であることが記載されている")
 
-  -- Vim ヘルプのコードブロックが行末 > で開き、行頭 < で閉じられているか確認する
+  -- Vim ヘルプのコードブロックが列0開始の ": >" で開き、行頭 < で閉じられているか確認する
   local doc_lines = vim.fn.readfile(doc_path)
   local open_count = 0
   local close_count = 0
   local in_block = false
   local blocks_well_formed = true
+  -- ヘルプの開始行は説明文が列0から始まり ": >" で終わる行に限定する
+  -- （インデントされたコード行末尾の > を開始行と誤検知しないため）
+  local function is_open_line(line)
+    return line:match("^%S.*: >$") ~= nil
+  end
   for i, line in ipairs(doc_lines) do
     if in_block then
       if line == "<" then
         -- ブロックの終了
         in_block = false
         close_count = close_count + 1
-      elseif line:match("%s+>$") then
-        -- ブロック内に次の開始行が現れるのは閉じ忘れ（本文を伴う行末 > のみ開始行とみなす）
+      elseif is_open_line(line) then
+        -- ブロック内に次の開始行が現れるのは閉じ忘れ
         blocks_well_formed = false
       end
-    elseif line:match("%s+>$") then
+    elseif is_open_line(line) then
       open_count = open_count + 1
       in_block = true
       -- 開始行の直後は空行でも閉じ行でもなくコード本体であること
