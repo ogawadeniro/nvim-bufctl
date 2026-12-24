@@ -710,7 +710,7 @@ suite("devicons と位置情報", function()
   end
   assert_true(noname_item ~= nil, "No Name バッファの item が収集される")
   if noname_item then
-    assert_eq(noname_item.icon, "󱪟", "No Name 行は dir アイコンを前後スペースなしで使う")
+    assert_eq(noname_item.icon, "󱪟", "No Name 行は no_name アイコンを前後スペースなしで使う")
     assert_eq(vim.fn.strdisplaywidth(noname_item.icon), 1, "No Name 行のアイコン表示幅は1セル")
     assert_eq(noname_item.text, " 󱪟 No Name ",
       "No Name 行の text が 左パディング + アイコン + 空白 + 名前 + 右パディングになる")
@@ -1094,6 +1094,30 @@ suite("名前ハイライトグループの定義", function()
     "current の link 先 (Search) の bg が端末グループに反映される")
   assert_eq(linked_term_current_modified.fg, 0xf9e2af,
     "modified の黄色 fg が current の link 先や term の fg より優先される")
+
+  -- link 先が未定義の場合でも link を維持してエラーにならない
+  config.setup({
+    highlights = {
+      nofile = { link = 'BufCtlUndefinedHighlightGroup' },
+      current = { underline = true },
+      modified = { fg = '#f9e2af' },
+    },
+  })
+  local ok_missing_link = pcall(function()
+    picker:_apply_highlights()
+  end)
+  assert_true(ok_missing_link, "未定義の link 先を指定してもエラーにならない")
+  local missing_nofile = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFile' })
+  assert_eq(missing_nofile.link, "BufCtlUndefinedHighlightGroup",
+    "未定義の link 先では link が維持される")
+  local missing_nofile_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrent' })
+  assert_eq(missing_nofile_current.link, "BufCtlUndefinedHighlightGroup",
+    "未定義の link 先でも current 付きグループに link が維持される")
+  assert_eq(missing_nofile_current.underline == true, true,
+    "未定義の link 先でも current の下線は保持される")
+  local missing_nofile_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileModified' })
+  assert_eq(missing_nofile_modified.fg, 0xf9e2af,
+    "未定義の link 先でも modified の色は保持される")
 
   -- false / 非テーブルの指定でも落ちずにデフォルト相当へフォールバックする
   config.setup({
