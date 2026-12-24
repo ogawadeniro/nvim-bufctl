@@ -14,6 +14,11 @@ local augroup = vim.api.nvim_create_augroup('bufctl', {})
 -- 省略記号 (U+2026)。表示幅は ambiwidth 設定に依存するため都度計測する
 local ELLIPSIS = "…"
 
+-- 各フロートウィンドウに表示するタイトル
+local PICKER_TITLE = "BufCtl"
+local HELP_TITLE = "BufCtl Help"
+local PREVIEW_TITLE = "BufCtl Preview"
+
 -- 描画幅 (セル数) を統一して計測する
 -- タブ・全角文字・ambiwidth を考慮して strdisplaywidth で統一計測する
 local function display_width(text)
@@ -568,6 +573,8 @@ function Picker:_ensure_window(rows, skip_toggle)
             anchor = placement.anchor,
             row = placement.row,
             col = placement.col,
+            title = PICKER_TITLE,
+            title_pos = 'center',
         })
         vim.fn.win_gotoid(self.winid)
         -- Enter の戻り先を新しい Picker インスタンスへ引き継げるよう保存する
@@ -596,6 +603,8 @@ function Picker:_ensure_window(rows, skip_toggle)
         style = cfg.window.style,
         relative = cfg.window.relative,
         anchor = placement.anchor,
+        title = PICKER_TITLE,
+        title_pos = 'center',
     })
 
     self.bufnr = bufnr
@@ -873,6 +882,8 @@ function Picker:_on_help()
         style = cfg.window.style,
         relative = 'editor',
         anchor = 'NW',
+        title = HELP_TITLE,
+        title_pos = 'center',
     })
 
     self.help_winid = winid
@@ -932,6 +943,8 @@ function Picker:_render_preview(item)
         width = geo.width,
         height = geo.height,
         border = config.get().window.border,
+        title = PREVIEW_TITLE,
+        title_pos = 'center',
     })
     -- 再表示やキー変更時にもプレビュー側のフォーカスキーを最新にする
     self:_setup_preview_keymaps()
@@ -999,6 +1012,8 @@ function Picker:_on_preview()
         style = cfg.window.style,
         relative = 'editor',
         anchor = 'NW',
+        title = PREVIEW_TITLE,
+        title_pos = 'center',
     })
     self.preview_winid = winid
     self.preview_bufnr = bufnr
@@ -1116,6 +1131,8 @@ function Picker:_refresh_after_delete()
     vim.api.nvim_win_set_config(self.winid, {
         height = #self.items,
         width = self:_window_width(rows),
+        title = PICKER_TITLE,
+        title_pos = 'center',
     })
     -- 行数が減ってカーソルが範囲外にならないよう、有効範囲にクランプして設定する
     local row = math.min(vim.api.nvim_win_get_cursor(self.winid)[1], #self.items)
