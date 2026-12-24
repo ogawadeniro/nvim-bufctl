@@ -206,6 +206,59 @@ suite("bufinfo.lua", function()
 end)
 
 ----------------------------------------------------------------------
+-- 同名バッファのディレクトリ表示 (bufinfo.lua)
+----------------------------------------------------------------------
+suite("同名バッファのディレクトリ表示", function()
+  local bufinfo = require("bufctl.bufinfo")
+  local win = vim.api.nvim_get_current_win()
+
+  -- 同名 basename のバッファを別ディレクトリに2つ、重複しない名前を1つ作る
+  local buf_a = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(buf_a, "dir_a/same_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = buf_a })
+  local buf_b = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(buf_b, "dir_b/same_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = buf_b })
+  local unique_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(unique_buf, "unique_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = unique_buf })
+
+  local items = bufinfo.collect(win)
+  local function find(bufnr)
+    for _, item in ipairs(items) do
+      if item.bufnr == bufnr then
+        return item
+      end
+    end
+    return nil
+  end
+
+  local item_a = find(buf_a)
+  local item_b = find(buf_b)
+  local unique_item = find(unique_buf)
+  assert_true(item_a ~= nil and item_b ~= nil, "同名バッファの item が収集される")
+  assert_true(unique_item ~= nil, "重複しないバッファの item が収集される")
+  if item_a and item_b then
+    assert_eq(item_a.name, "dir_a/same_name.lua", "同名バッファ A に親ディレクトリが付与される")
+    assert_eq(item_b.name, "dir_b/same_name.lua", "同名バッファ B に親ディレクトリが付与される")
+    assert_eq(item_a.text:sub(item_a.name_start + 1, item_a.name_end), item_a.name,
+      "同名バッファ A の name_start〜name_end が表示名と一致する")
+    assert_eq(item_b.text:sub(item_b.name_start + 1, item_b.name_end), item_b.name,
+      "同名バッファ B の name_start〜name_end が表示名と一致する")
+  end
+  if unique_item then
+    assert_eq(unique_item.name, "unique_name.lua", "重複しないバッファは basename のみのまま")
+    assert_eq(unique_item.text:sub(unique_item.name_start + 1, unique_item.name_end), unique_item.name,
+      "重複しないバッファの name_start〜name_end が表示名と一致する")
+  end
+
+  -- 後始末
+  vim.api.nvim_buf_delete(unique_buf, { force = true })
+  vim.api.nvim_buf_delete(buf_b, { force = true })
+  vim.api.nvim_buf_delete(buf_a, { force = true })
+end)
+
+----------------------------------------------------------------------
 -- devicons の遅延ロードと位置情報
 ----------------------------------------------------------------------
 suite("devicons と位置情報", function()
