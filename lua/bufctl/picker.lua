@@ -142,8 +142,9 @@ end
 
 -- ピッカーに隣接するプレビューウィンドウの配置を計算する
 -- 縦はタブライン・ステータスライン分を除いた領域いっぱい、横は残り幅いっぱい
+-- ボーダー込みでも入り切らない場合はプレビューを表示できないものとして nil を返す
 -- @param picker_winid number: ピッカーのウィンドウID
--- @return table: { row, col, width, height } (width/height はボーダーを除く内寸)
+-- @return table|nil: { row, col, width, height } (width/height はボーダーを除く内寸)。入り切らなければ nil
 local function preview_geometry(picker_winid)
     local columns = vim.o.columns
     local total_lines = vim.o.lines
@@ -154,12 +155,20 @@ local function preview_geometry(picker_winid)
     local pborder = border_thickness(pcfg.border)
     local picker_left = ppos[2]
     local picker_width = (pcfg.width or 0) + pborder.left + pborder.right
-    -- ピッカー外枠の左右に残っている幅
+    -- ピッカーの左右に残っている外枠幅 (はみ出し分は 0 として扱う)
     local left_outer = math.max(0, picker_left)
     local right_outer = math.max(0, columns - (picker_left + picker_width))
     -- プレビューのボーダー厚み
     local vborder = border_thickness(cfg.window.border)
-    -- 残り幅の広い側に配置する (同数なら右)
+    -- 縦方向はタブライン・ステータスライン分を除いた利用可能領域いっぱい
+    local top = tabline_height()
+    local bottom = total_lines - vim.o.cmdheight - statusline_height()
+    local outer_height = bottom - top
+    -- 縦がボーダーと最低1セルの内寸に満たなければ表示できない
+    if outer_height < vborder.top + vborder.bottom + 1 then
+        return nil
+    end
+    -- 残り幅が広い側に配置する (同数なら右)
     local outer_left, outer_width
     if right_outer >= left_outer then
         outer_left = picker_left + picker_width
@@ -168,17 +177,17 @@ local function preview_geometry(picker_winid)
         outer_left = 0
         outer_width = left_outer
     end
-    -- 縦方向はタブライン・ステータスライン分を除いた利用可能領域いっぱい
-    local top = tabline_height()
-    local bottom = total_lines - vim.o.cmdheight - statusline_height()
-    local outer_height = bottom - top
-    -- 外枠からボーダーの厚みを除いた内寸 (最低1セル確保)
-    local width = math.max(1, outer_width - vborder.left - vborder.right)
-    local height = math.max(1, outer_height - vborder.top - vborder.bottom)
-    -- 0未満にならず、可能なら画面内に収まるようクランプする
-    local row = math.max(0, math.min(top, total_lines - height))
-    local col = math.max(0, math.min(outer_left, columns - width))
-    return { row = row, col = col, width = width, height = height }
+    -- 横がボーダーと最低1セルの内寸に満たなければ表示できない
+    if outer_width < vborder.left + vborder.right + 1 then
+        return nil
+    end
+    -- 外枠からボーダーの厚みを除いた内寸を返す
+    return {
+        row = top,
+        col = outer_left,
+        width = outer_width - vborder.left - vborder.right,
+        height = outer_height - vborder.top - vborder.bottom,
+    }
 end
 
 -- テストから配置計算を検証できるよう内部関数として公開する
@@ -768,6 +777,11 @@ function Picker:_render_preview(item)
     end
     -- 画面いっぱいの高さを先に求め、その分だけ内容を取得する
     local geo = preview_geometry(self.winid)
+    if not geo then
+        -- 画面が狭く収まらない場合は既存のプレビューを閉じて整合を保つ
+        self:_close_preview()
+        return
+    end
     local lines = preview_lines(item.bufnr, geo.height)
 
     vim.api.nvim_set_option_value('modifiable', true, { buf = self.preview_bufnr })
@@ -782,7 +796,8 @@ function Picker:_render_preview(item)
         pcall(vim.api.nvim_set_option_value, 'filetype', ft, { buf = self.preview_bufnr })
     end
 
-    -- 内容が少なくてもプレビュー領域いっぱいの高さを維持し、位置とサイズを最新化する
+    -- 内容が少なくてもプレビュー領域いっぱいの高さを維持し、位置・サイズ・ボーダーを最新化する
+    -- ボーダーも設定に合わせて更新し、geometry の計算と実ウィンドウの厚みを一致させる
     pcall(vim.api.nvim_win_set_config, self.preview_winid, {
         relative = 'editor',
         anchor = 'NW',
@@ -790,6 +805,7 @@ function Picker:_render_preview(item)
         col = geo.col,
         width = geo.width,
         height = geo.height,
+        border = config.get().window.border,
     })
 end
 
@@ -827,8 +843,11 @@ function Picker:_on_preview()
         return
     end
 
-    -- 画面いっぱいの高さを先に求め、その分だけ内容を取得する
+    -- 画面いっぱいの高さを先に求め、収まらなければ開かない
     local geo = preview_geometry(self.winid)
+    if not geo then
+        return
+    end
     local lines = preview_lines(item.bufnr, geo.height)
 
     -- プレビュー用のスクラッチバッファを作成する
