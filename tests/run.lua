@@ -139,6 +139,12 @@ suite("通知設定", function()
   local ok, err = pcall(function()
     local picker = setmetatable({}, { __index = Picker })
 
+    -- デフォルト (未指定) でも通知される
+    config.setup({})
+    picker:_notify("デフォルト通知", vim.log.levels.INFO)
+    assert_eq(#calls, 1, "デフォルトでは vim.notify が呼ばれる")
+    calls = {}
+
     -- 無効時は vim.notify を呼ばない
     config.setup({ notifications = false })
     picker:_notify("通知テスト", vim.log.levels.WARN)
