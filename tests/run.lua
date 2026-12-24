@@ -93,6 +93,8 @@ suite("config.lua", function()
   assert_eq(type(cfg.highlights), "table", "highlights テーブルが存在する")
   assert_eq(type(cfg.highlights.current), "table", "highlights.current がテーブル")
   assert_eq(type(cfg.highlights.modified), "table", "highlights.modified がテーブル")
+  assert_eq(cfg.highlights.modified.fg, "#f9e2af", "デフォルト highlights.modified.fg は黄色")
+  assert_eq(cfg.highlights.modified.bold, nil, "デフォルト highlights.modified に bold は含まれない")
   assert_eq(type(cfg.highlights.term), "table", "highlights.term がテーブル")
   assert_eq(type(cfg.highlights.nofile), "table", "highlights.nofile がテーブル")
   assert_eq(cfg.highlights.indicator, nil, "デフォルト設定に旧 highlights.indicator は含まれない")
@@ -993,12 +995,13 @@ suite("名前ハイライトグループの定義", function()
   picker:_apply_highlights()
   assert_eq(#vim.fn.getmatches(test_win), 0, "旧 matchadd がすべて掃除される")
 
-  local normal = { fg = nil, bold = false, underline = false }
-  local current = { fg = nil, bold = false, underline = true }
-  local modified = { fg = nil, bold = true, underline = false }
-  local current_modified = { fg = nil, bold = true, underline = true }
   local term_fg = 0xa6e3a1
   local nofile_fg = 0x6c7086
+  local modified_fg = 0xf9e2af
+  local normal = { fg = nil, bold = false, underline = false }
+  local current = { fg = nil, bold = false, underline = true }
+  local modified = { fg = modified_fg, bold = false, underline = false }
+  local current_modified = { fg = modified_fg, bold = false, underline = true }
   local cases = {
     { "BufCtlNameNormal", normal },
     { "BufCtlNameNormalCurrent", current },
@@ -1006,12 +1009,12 @@ suite("名前ハイライトグループの定義", function()
     { "BufCtlNameNormalCurrentModified", current_modified },
     { "BufCtlNameTerm", { fg = term_fg, bold = false, underline = false } },
     { "BufCtlNameTermCurrent", { fg = term_fg, bold = false, underline = true } },
-    { "BufCtlNameTermModified", { fg = term_fg, bold = true, underline = false } },
-    { "BufCtlNameTermCurrentModified", { fg = term_fg, bold = true, underline = true } },
+    { "BufCtlNameTermModified", { fg = modified_fg, bold = false, underline = false } },
+    { "BufCtlNameTermCurrentModified", { fg = modified_fg, bold = false, underline = true } },
     { "BufCtlNameNoFile", { fg = nofile_fg, bold = false, underline = false } },
     { "BufCtlNameNoFileCurrent", { fg = nofile_fg, bold = false, underline = true } },
-    { "BufCtlNameNoFileModified", { fg = nofile_fg, bold = true, underline = false } },
-    { "BufCtlNameNoFileCurrentModified", { fg = nofile_fg, bold = true, underline = true } },
+    { "BufCtlNameNoFileModified", { fg = modified_fg, bold = false, underline = false } },
+    { "BufCtlNameNoFileCurrentModified", { fg = modified_fg, bold = false, underline = true } },
   }
   for _, case in ipairs(cases) do
     assert_group(case[1], case[2], "デフォルト")
@@ -1021,23 +1024,26 @@ suite("名前ハイライトグループの定義", function()
   config.setup({
     highlights = {
       current = { italic = true },
-      modified = { bold = true },
+      modified = { fg = '#abcdef' },
       term = { fg = '#112233' },
       nofile = { fg = '#445566' },
     },
   })
   picker:_apply_highlights()
+  local term = vim.api.nvim_get_hl(0, { name = 'BufCtlNameTerm' })
+  assert_eq(term.fg, 0x112233, "カスタム term 色が端末グループに反映される")
   local term_mod = vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermModified' })
-  assert_eq(term_mod.fg, 0x112233, "カスタム term 色が端末グループに反映される")
-  assert_eq(term_mod.bold == true, true, "カスタム modified の bold が端末グループに反映される")
+  assert_eq(term_mod.fg, 0xabcdef, "カスタム modified 色が端末ベースより優先して反映される")
+  assert_eq(term_mod.bold == true, false, "デフォルトの modified に bold は付かない")
   local term_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermCurrent' })
+  assert_eq(term_current.fg, 0x112233, "カレント端末は term 色のまま")
   assert_eq(term_current.italic == true, true, "カスタム current の italic が端末グループに反映される")
   local nofile_current = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrent' })
   assert_eq(nofile_current.fg, 0x445566, "カスタム nofile 色が無名グループに反映される")
   assert_eq(nofile_current.italic == true, true, "current のスタイルが無名グループにも加算される")
   local normal_current_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormalCurrentModified' })
+  assert_eq(normal_current_modified.fg, 0xabcdef, "current+modified で modified の色が反映される")
   assert_eq(normal_current_modified.italic == true, true, "current+modified で両方の属性が加算される")
-  assert_eq(normal_current_modified.bold == true, true, "current+modified で modified の bold も加算される")
   assert_eq(normal_current_modified.underline == true, true,
     "指定しなかった属性はデフォルト設定から引き継がれる")
 
@@ -1046,7 +1052,7 @@ suite("名前ハイライトグループの定義", function()
     highlights = {
       nofile = { link = 'Statement' },
       current = { underline = true },
-      modified = { bold = true },
+      modified = { fg = '#f9e2af' },
     },
   })
   local ok_link = pcall(function()
@@ -1060,24 +1066,20 @@ suite("名前ハイライトグループの定義", function()
   assert_eq(linked_nofile_current.underline == true, true,
     "link 指定でも current の下線が無名カレントグループに反映される")
   local linked_nofile_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileModified' })
-  assert_eq(linked_nofile_modified.fg, statement.fg,
-    "link 先の fg が無名変更ありグループに反映される")
-  assert_eq(linked_nofile_modified.bold == true, true,
-    "link 指定でも modified の太字が無名変更ありグループに反映される")
+  assert_eq(linked_nofile_modified.fg, 0xf9e2af,
+    "link 先の fg より modified の黄色 fg が優先される")
   local linked_nofile_current_modified =
     vim.api.nvim_get_hl(0, { name = 'BufCtlNameNoFileCurrentModified' })
-  assert_eq(linked_nofile_current_modified.fg, statement.fg,
-    "link 先の fg が無名カレント変更ありグループに反映される")
+  assert_eq(linked_nofile_current_modified.fg, 0xf9e2af,
+    "link 先の fg より modified の黄色 fg が優先される (current+modified)")
   assert_eq(linked_nofile_current_modified.underline == true, true,
     "link 指定でも current+modified の下線が反映される")
-  assert_eq(linked_nofile_current_modified.bold == true, true,
-    "link 指定でも current+modified の太字が反映される")
 
   -- current 側の link 指定もリンク先属性と modified 属性がマージされる
   config.setup({
     highlights = {
       current = { link = 'Search' },
-      modified = { bold = true },
+      modified = { fg = '#f9e2af' },
       term = { fg = '#a6e3a1' },
     },
   })
@@ -1090,10 +1092,8 @@ suite("名前ハイライトグループの定義", function()
     vim.api.nvim_get_hl(0, { name = 'BufCtlNameTermCurrentModified' })
   assert_eq(linked_term_current_modified.bg, search.bg,
     "current の link 先 (Search) の bg が端末グループに反映される")
-  assert_eq(linked_term_current_modified.fg, search.fg,
-    "current の link 先 (Search) の fg が端末グループに反映される")
-  assert_eq(linked_term_current_modified.bold == true, true,
-    "current に link を指定しても modified の太字が加算される")
+  assert_eq(linked_term_current_modified.fg, 0xf9e2af,
+    "modified の黄色 fg が current の link 先や term の fg より優先される")
 
   -- false / 非テーブルの指定でも落ちずにデフォルト相当へフォールバックする
   config.setup({
@@ -1110,6 +1110,9 @@ suite("名前ハイライトグループの定義", function()
   local invalid_normal = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormal' })
   assert_eq(invalid_normal.underline == true, false,
     "false を渡した current は属性なしとして扱われる")
+  local invalid_modified = vim.api.nvim_get_hl(0, { name = 'BufCtlNameNormalModified' })
+  assert_eq(invalid_modified.fg == 0xf9e2af, false,
+    "非テーブルの modified は無視され黄色 fg が付かない")
 
   -- 後始末: 設定・ウィンドウ・バッファを元に戻す
   vim.api.nvim_win_close(test_win, true)
@@ -1121,7 +1124,7 @@ suite("名前ハイライトグループの定義", function()
 end)
 
 ----------------------------------------------------------------------
--- バッファ名の状態ハイライト (下線 / 太字 / 無名グレー / 端末緑)
+-- バッファ名の状態ハイライト (下線 / 変更あり黄色 / 無名グレー / 端末緑)
 ----------------------------------------------------------------------
 suite("バッファ名のハイライト", function()
   local config = require("bufctl.config")
@@ -1208,6 +1211,7 @@ suite("バッファ名のハイライト", function()
 
   local green = 0xa6e3a1
   local gray = 0x6c7086
+  local yellow = 0xf9e2af
 
   -- 名前 extmark の hl_group と、そのグループの実属性を検証する
   local expected_name_hl = {
@@ -1215,13 +1219,13 @@ suite("バッファ名のハイライト", function()
       label = "通常バッファ" },
     { index = 2, hl = "BufCtlNameNormalCurrent", fg = nil, bold = false, underline = true,
       label = "カレントバッファ" },
-    { index = 3, hl = "BufCtlNameNormalModified", fg = nil, bold = true, underline = false,
+    { index = 3, hl = "BufCtlNameNormalModified", fg = yellow, bold = false, underline = false,
       label = "変更ありバッファ" },
-    { index = 4, hl = "BufCtlNameNormalCurrentModified", fg = nil, bold = true, underline = true,
+    { index = 4, hl = "BufCtlNameNormalCurrentModified", fg = yellow, bold = false, underline = true,
       label = "カレントかつ変更ありバッファ" },
     { index = 5, hl = "BufCtlNameTerm", fg = green, bold = false, underline = false,
       label = "端末バッファ" },
-    { index = 6, hl = "BufCtlNameTermModified", fg = green, bold = true, underline = false,
+    { index = 6, hl = "BufCtlNameTermModified", fg = yellow, bold = false, underline = false,
       label = "変更あり端末バッファ" },
     { index = 7, hl = "BufCtlNameTermCurrent", fg = green, bold = false, underline = true,
       label = "カレント端末バッファ" },
@@ -1229,11 +1233,11 @@ suite("バッファ名のハイライト", function()
       label = "無名バッファ" },
     { index = 9, hl = "BufCtlNameNoFileCurrent", fg = gray, bold = false, underline = true,
       label = "カレント無名バッファ" },
-    { index = 10, hl = "BufCtlNameNoFileModified", fg = gray, bold = true, underline = false,
+    { index = 10, hl = "BufCtlNameNoFileModified", fg = yellow, bold = false, underline = false,
       label = "変更あり無名バッファ" },
     { index = 11, hl = "BufCtlNameNormal", fg = nil, bold = false, underline = false,
       label = "マルチバイト名の通常バッファ" },
-    { index = 12, hl = "BufCtlNameNoFileCurrentModified", fg = gray, bold = true, underline = true,
+    { index = 12, hl = "BufCtlNameNoFileCurrentModified", fg = yellow, bold = false, underline = true,
       label = "カレントかつ変更ありの無名バッファ" },
   }
   for _, case in ipairs(expected_name_hl) do
@@ -5766,7 +5770,7 @@ suite("picker.lua (プレビューフォーカス)", function()
     assert_true(picker_content_has(next_picker, "focus_a.lua"),
       "プレビューフォーカスから open() した後もカレントバッファ行が残る")
     assert_eq(picker_name_hl_for(next_picker, target_a), "BufCtlNameNormalCurrentModified",
-      "プレビューフォーカスから open() した後もカレント(変更あり)バッファは下線+太字グループになる")
+      "プレビューフォーカスから open() した後もカレント(変更あり)バッファは下線+黄色グループになる")
   end)
 
   -- プレビューフォーカス中の M.open() のフォーカス・状態とトグル動作
@@ -5792,7 +5796,7 @@ suite("picker.lua (プレビューフォーカス)", function()
     assert_true(picker_content_has(picker, "focus_a.lua"),
       "プレビューフォーカス中の M.open() 後もカレントバッファ行が残る")
     assert_eq(picker_name_hl_for(picker, target_a), "BufCtlNameNormalCurrentModified",
-      "プレビューフォーカス中の M.open() 後もカレント(変更あり)バッファは下線+太字グループになる")
+      "プレビューフォーカス中の M.open() 後もカレント(変更あり)バッファは下線+黄色グループになる")
     -- ピッカーにフォーカスがある状態で再度 M.open() するとトグルで閉じる
     bufctl.open()
     assert_true(not vim.api.nvim_win_is_valid(picker_winid),
@@ -5899,7 +5903,7 @@ suite("picker.lua (プレビューフォーカス)", function()
     assert_true(picker_content_has(picker, "focus_a.lua"),
       "プレビューフォーカス中の <leader>b 後もカレントバッファ行が残る")
     assert_eq(picker_name_hl_for(picker, target_a), "BufCtlNameNormalCurrentModified",
-      "プレビューフォーカス中の <leader>b 後もカレント(変更あり)バッファは下線+太字グループになる")
+      "プレビューフォーカス中の <leader>b 後もカレント(変更あり)バッファは下線+黄色グループになる")
     -- ピッカーにフォーカスがある状態で再度 <leader>b するとトグルで閉じる
     open_map.callback()
     assert_true(not vim.api.nvim_win_is_valid(picker_winid),
