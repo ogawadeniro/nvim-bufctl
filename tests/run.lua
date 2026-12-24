@@ -155,6 +155,39 @@ suite("bufinfo.lua", function()
   assert_true(found_test, "test_file.lua が結果に含まれる")
   assert_true(found_nofile, "名前なしバッファが結果に含まれる")
 
+  -- 同じバッファを2ウィンドウで表示し、2番目のウィンドウがカレントでも判定できるか確認
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_buf = vim.api.nvim_get_current_buf()
+  local multi_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(multi_buf, "multi_window.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = multi_buf })
+  vim.api.nvim_win_set_buf(orig_win, multi_buf)
+  vim.cmd("split")
+  local second_win = vim.api.nvim_get_current_win()
+  vim.api.nvim_win_set_buf(second_win, multi_buf)
+
+  -- getbufinfo の windows[1] ではない方のウィンドウを pre_winid にして検証する
+  local winfo = vim.fn.getbufinfo(multi_buf)[1]
+  local pre_winid = winfo.windows[1] == second_win and orig_win or second_win
+  local multi_item
+  for _, item in ipairs(bufinfo.collect(pre_winid)) do
+    if item.bufnr == multi_buf then
+      multi_item = item
+      break
+    end
+  end
+  assert_true(multi_item ~= nil, "複数ウィンドウで開いたバッファの item が収集される")
+  if multi_item then
+    assert_true(multi_item.is_current, "2番目のウィンドウがカレントでも is_current が true")
+  end
+
+  -- 後始末: 追加したウィンドウを閉じて元のバッファへ戻す
+  if vim.api.nvim_win_is_valid(second_win) then
+    vim.api.nvim_win_close(second_win, true)
+  end
+  vim.api.nvim_win_set_buf(orig_win, orig_buf)
+  vim.api.nvim_buf_delete(multi_buf, { force = true })
+
   -- クリーンアップ
   vim.api.nvim_buf_delete(test_buf, { force = true })
   vim.api.nvim_buf_delete(nofile_buf, { force = true })
