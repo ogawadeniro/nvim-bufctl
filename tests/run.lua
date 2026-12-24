@@ -7422,6 +7422,13 @@ suite("doc/bufctl.txt", function()
   assert_true(content:find("<leader>b", 1, true) ~= nil, "デフォルトの keymaps.open が記載されている")
   assert_true(content:find("preview = 'p'", 1, true) ~= nil, "デフォルトの keymaps.preview が記載されている")
   assert_true(content:find("preview_focus = 'P'", 1, true) ~= nil, "デフォルトの keymaps.preview_focus が記載されている")
+  -- window.anchor / row / col の上書き仕様がコメントで分かるか確認する
+  assert_true(content:find("Override anchor ('NW'/'NE'/'SW'/'SE'); other values keep position.", 1, true) ~= nil,
+    "window.anchor の上書き値の注記が記載されている")
+  assert_true(content:find("Override row with a number; false uses position.", 1, true) ~= nil,
+    "window.row の数値上書きと false の注記が記載されている")
+  assert_true(content:find("Override column with a number; false uses position.", 1, true) ~= nil,
+    "window.col の数値上書きと false の注記が記載されている")
   -- 英語の見出しと構成が維持されているか確認する
   local headings = {
     "1. INTRODUCTION",
@@ -7464,26 +7471,8 @@ suite("doc/bufctl.txt", function()
     "本文に日本語が残っていない")
   assert_true(content:find("focusable floating window", 1, true) ~= nil,
     "プレビューがフォーカス可能なフロートであることが記載されている")
-  assert_true(content:find("BufCtl Help", 1, true) ~= nil,
-    "ヘルプウィンドウのタイトルが記載されている")
-  assert_true(content:find("BufCtl Preview", 1, true) ~= nil,
-    "プレビューウィンドウのタイトルが記載されている")
-  assert_true(content:find("left-aligned title", 1, true) ~= nil,
-    "各ウィンドウのタイトルが左寄せで表示されることが記載されている")
-  assert_true(content:find("\" BufCtl \"", 1, true) ~= nil,
-    "タイトルに前後スペースが入ることが記載されている")
-  assert_true(content:find("\" BufCtl Help \"", 1, true) ~= nil,
-    "ヘルプのタイトルに前後スペースが入ることが記載されている")
-  assert_true(content:find("\" BufCtl Preview \"", 1, true) ~= nil,
-    "プレビューのタイトルに前後スペースが入ることが記載されている")
   assert_true(content:find("The keymap help (default `g?`) shows the currently configured keymaps in a\nfloating window next to the picker", 1, true) ~= nil,
     "ヘルプがピッカーの隣に表示されることが記載されている")
-  assert_true(content:find("fits on the other side", 1, true) ~= nil,
-    "逆側へ配置する挙動が記載されている")
-  assert_true(content:find("taller than the available area", 1, true) ~= nil,
-    "利用可能な高さより高い場合の挙動が記載されている")
-  assert_true(content:find("exceeds the screen width", 1, true) ~= nil,
-    "画面幅より広い場合の挙動が記載されている")
   -- プレビュー節だけを抜き出し、ピッカーのキーマップ表ではなく説明文を検証する
   local preview_start = content:find("The preview (default `p`)", 1, true)
   -- 目次にも似た項目があるため、プレビュー節より後ろの見出しを探す
@@ -7491,17 +7480,63 @@ suite("doc/bufctl.txt", function()
   assert_true(preview_start ~= nil and preview_end ~= nil and preview_start < preview_end,
     "プレビュー節を切り出せる")
   local preview_section = content:sub(preview_start or 1, (preview_end or #content) - 1)
-  assert_true(preview_section:find("loads all lines of the target buffer", 1, true) ~= nil,
-    "プレビューが対象バッファの全行を読み込むことが記載されている")
-  assert_true(preview_section:find("scroll through the content with normal cursor\nmotions", 1, true) ~= nil,
-    "プレビューをスクロールできることが記載されている")
   assert_true(preview_section:find("`keymaps.close`", 1, true) ~= nil,
     "プレビュー節に keymaps.close の説明が記載されている")
   assert_true(preview_section:find("`q` / `<Esc>`", 1, true) ~= nil,
     "プレビュー節に閉じるキーのデフォルトが記載されている")
-  assert_true(preview_section:find("close only the preview and return focus to the picker", 1, true) ~= nil,
+  assert_true(preview_section:find("close only the preview and\nreturn focus to the picker", 1, true) ~= nil,
     "プレビューで閉じるキーを押すとプレビューだけ閉じることが記載されている")
   assert_true(content:find("checkhealth bufctl", 1, true) ~= nil, ":checkhealth bufctl の案内が記載されている")
+
+  -- vim.pack.add がテーブル引数形式で記載されているか確認する
+  assert_true(content:find("vim.pack.add({", 1, true) ~= nil,
+    "vim.pack.add がテーブル引数形式で記載されている")
+  assert_true(content:find("Neovim 0.12+", 1, true) ~= nil,
+    "vim.pack.add が Neovim 0.12+ でのみ利用可能であることが記載されている")
+  -- vim-plug でインストール後に :PlugInstall の実行と再起動が必要と記載されているか確認する
+  assert_true(content:find(":PlugInstall", 1, true) ~= nil,
+    "vim-plug で :PlugInstall の実行が案内されている")
+  assert_true(content:find(":PlugInstall` and restart Neovim.", 1, true) ~= nil,
+    "vim-plug で :PlugInstall 後の再起動が案内されている")
+
+  -- Vim ヘルプのコードブロックが列0開始の ": >" で開き、行頭 < で閉じられているか確認する
+  local doc_lines = vim.fn.readfile(doc_path)
+  local open_count = 0
+  local close_count = 0
+  local in_block = false
+  local blocks_well_formed = true
+  -- ヘルプの開始行は列0から始まる説明文 (英字始まり) が ": >" で終わる行に限定する
+  -- （インデントされたコード行や記号始まりの行末尾の > を開始行と誤検知しないため）
+  local function is_open_line(line)
+    return line:match("^%a[%w%s%(%)%+%.,%-]*: >$") ~= nil
+  end
+  for i, line in ipairs(doc_lines) do
+    if in_block then
+      if line == "<" then
+        -- ブロックの終了
+        in_block = false
+        close_count = close_count + 1
+      elseif is_open_line(line) then
+        -- ブロック内に次の開始行が現れるのは閉じ忘れ
+        blocks_well_formed = false
+      end
+    elseif is_open_line(line) then
+      open_count = open_count + 1
+      in_block = true
+      -- 開始行の直後は空行でも閉じ行でもなくコード本体であること
+      local next_line = doc_lines[i + 1]
+      if next_line == nil or next_line == "<" or next_line:match("^%s*$") then
+        blocks_well_formed = false
+      end
+    elseif line == "<" then
+      -- ブロック外の閉じ行は不整合
+      blocks_well_formed = false
+    end
+  end
+  assert_eq(open_count, close_count, "コードブロックの開始 (> 行) と終了 (< 行) の数が一致する")
+  assert_true(open_count > 0, "コードブロックが少なくとも1つある")
+  assert_true(not in_block, "すべてのコードブロックが行頭 < で閉じられている")
+  assert_true(blocks_well_formed, "各コードブロックが > の直後にコード本体を持ち正しく開閉されている")
 end)
 
 ----------------------------------------------------------------------

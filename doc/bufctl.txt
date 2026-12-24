@@ -38,6 +38,7 @@ lazy.nvim: >
       keys = { '<leader>b' },
       config = true,
     }
+<
 
 packer.nvim: >
     use {
@@ -46,18 +47,21 @@ packer.nvim: >
         require('bufctl').setup()
       end,
     }
+<
 
 vim-plug: >
     Plug 'ogawadeniro/nvim-bufctl'
+<
+After adding the line, run `:PlugInstall` and restart Neovim.
 
-vim.pack.add (Neovim built-in): >
-    vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
+vim.pack.add (Neovim 0.12+ built-in): >
+    vim.pack.add({ 'https://github.com/ogawadeniro/nvim-bufctl' })
+<
 
 ==============================================================================
 4. SETUP                                                    *bufctl-setup*
 
 An explicit setup call is required: >
-
     require('bufctl').setup({
       notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
       icons = {
@@ -82,10 +86,10 @@ An explicit setup call is required: >
         style     = 'minimal',
         relative  = 'editor',
         position  = 'bottom-left', -- 'top-left', 'top-right', 'bottom-left', or 'bottom-right'.
-        anchor    = false, -- Override the position's anchor ('NW'/'NE'/'SW'/'SE'); other values use the position.
+        anchor    = false, -- Override anchor ('NW'/'NE'/'SW'/'SE'); other values keep position.
         max_width = 80, -- Max display width in cells; longer rows end with '…'.
-        row       = false, -- Override the window row (number); false uses the position.
-        col       = false, -- Override the window column (number); false uses the position.
+        row       = false, -- Override row with a number; false uses position.
+        col       = false, -- Override column with a number; false uses position.
       },
       highlights = {
         current  = { underline = true }, -- Underline the current buffer name.
@@ -94,38 +98,16 @@ An explicit setup call is required: >
         nofile   = { fg = '#6c7086' }, -- Muted color for No Name buffers.
       },
     })
+<
 
 All fields shown above are the defaults; omit any key to keep the default.
 
-`notifications` controls `vim.notify` messages from the picker; setting
-`notifications = false` suppresses INFO and lower notifications, while WARN and
-ERROR notifications are always shown regardless of this setting. The default is
-`true`.
+`notifications` (default `true`) controls `vim.notify` messages from the
+picker; when `false`, INFO and lower notifications are suppressed, while
+WARN and ERROR are always shown.
 
-Calling `setup()` again rebuilds the configuration from the defaults merged
-with the options of that call, so overrides from a previous `setup()` are
-not carried over. Calling `setup({})` resets everything to the defaults.
-
-`position` places the picker against one of the four screen corners:
-'top-left', 'top-right', 'bottom-left' (default), or 'bottom-right'. An invalid
-value falls back to 'bottom-left'. The top corners ('top-left', 'top-right') keep
-a margin for the visible tabline, and the bottom corners ('bottom-left',
-'bottom-right') keep a margin for the visible statusline and command line. When
-the tabline or statusline is hidden, there is no margin for it and the picker
-sits flush against that screen edge. The window width matches the widest
-rendered row (no extra padding).
-
-The corner coordinates of `position` assume `relative = 'editor'`. If you
-change `relative`, adjust `anchor`, `row`, and `col` to match the new
-positioning context.
-
-`anchor`, `row`, and `col` override the values derived from `position`:
-`anchor` is used only when it is one of 'NW', 'NE', 'SW', or 'SE' (any other
-value, including `false`, keeps the anchor from `position`). Numeric `row` /
-`col` override that coordinate while the other stays on the automatic
-placement; `false` (or any non-numeric value) keeps the placement derived
-from `position`. When overriding `anchor`, specify `row` / `col` explicitly
-as needed for the desired position.
+Calling `setup()` again rebuilds the configuration from the defaults
+merged with the options of that call.
 
 ==============================================================================
 5. KEYMAPS                                                *bufctl-keymaps*
@@ -146,66 +128,37 @@ Keymaps in the picker float window (all configurable via
   `q` / `<Esc>`  Close the picker
 
 The keymap help (default `g?`) shows the currently configured keymaps in a
-floating window next to the picker. It also shows the style for each buffer
-state by styling its label (current, modified, terminal, No name). It is
-placed on the side with the wider remaining space (right on a tie), touching
-the picker's outer border with no gap so their borders do not overlap. If the
-help does not fit on the chosen side but fits on the other side, it is placed
-on the other side.
-Vertically it is aligned with the picker's top or bottom according to the
-picker's anchor and clamped inside the available area (excluding the tabline,
-statusline, and command line). The help height always follows its content: if
-it is taller than the available area, its top is aligned with the top of the
-available area and the bottom may extend past it. If the help width
-exceeds the screen width, its left edge is clamped to 0 and the right side
-may extend off-screen. Press `q`, `<Esc>`, or `g?` again to close the help
-and return to the picker.
-
-When a border is drawn, each floating window shows a left-aligned title on
-its top border. The titles include one space before and after the text:
-`" BufCtl "` for the picker, `" BufCtl Help "` for the help, and
-`" BufCtl Preview "` for the preview.
+floating window next to the picker. Press `q`, `<Esc>`, or `g?` again to
+close the help and return to the picker.
 
 The preview (default `p`) opens a focusable floating window next to the
-picker showing the contents of the selected buffer, and updates as the
-selection moves. The preview loads all lines of the target buffer, so when
-the preview has focus you can scroll through the content with normal cursor
-motions (for example `j`, `k`, `G`, and `<C-d>`). The preview is placed on
-the side with the wider remaining space (right on a tie) and fills that
-space as well as the full available height, excluding the tabline,
-statusline, and command line. When the preview fits, the picker and the
-preview touch with no margin between them and their borders do not overlap.
-When the screen is too narrow or too short to fit the preview borders and at
-least one cell of content, the preview is not shown. Even when the buffer
-has fewer lines than the available height, the preview window keeps the full
-size. Press `p` again in either the picker or the preview to close it;
-closing the preview while it has focus returns focus to the picker. While
-the preview has focus, the close keys (`q` / `<Esc>` by default, configurable
-via `keymaps.close`) close only the preview and return focus to the picker.
-Press `P` (default `keymaps.preview_focus`) to move focus between the picker
-and the preview. The preview closes together with the picker.
+picker showing the contents of the selected buffer and updates as the
+selection moves. Press `p` again, or the close keys (`q` / `<Esc>` by
+default, configurable via `keymaps.close`), to close only the preview and
+return focus to the picker. Press `P` (default `keymaps.preview_focus`)
+to toggle focus between the picker and the preview.
 
 ==============================================================================
 6. COMMANDS AND API                                    *bufctl-commands*
 
 Open the picker with the command: >
-
     :BufCtl
+<
 
 Or from Lua: >
-
     require('bufctl').open()
+<
 
 ==============================================================================
 7. CONFIGURATION NOTES                                   *bufctl-config*
 
 Custom setup example: >
-
     require('bufctl').setup({
       keymaps = { open = '<leader>p' },
       window = { max_width = 60, position = 'top-left' },
       icons = { no_name = 'D' },
     })
+<
 
 Same-name buffers:
 When multiple open buffers share the same file name, the picker shows them
@@ -213,17 +166,11 @@ with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them
 apart.
 
 Icon spacing:
-Icon strings should not contain leading or trailing spaces; the plugin adds
-the spacing when rendering rows. Each row has a one-space left padding and a
-one-space right padding. After the left padding comes the buffer icon
-(`no_name`, `term`, or `file`), followed by a single space and the buffer
-name, so the file-type icon column lines up on every row. `no_name` is used
-for `No Name` buffers. Leading or trailing spaces on any icon add extra
-spacing.
+Icon strings should not include leading or trailing spaces; the plugin adds
+the spacing when rendering rows.
 
 Buffer states:
-Buffer state is shown by styling the buffer name rather than by an extra
-icon or leading slot:
+Buffer state is shown by styling the buffer name:
 
   State              Appearance ~
   Current buffer     underlined buffer name
@@ -231,24 +178,16 @@ icon or leading slot:
   Terminal buffer    green buffer name
   No name buffer     disabled/muted color buffer name (displayed as `No Name`)
 
-These styles can be combined: the base color comes from the terminal or No
-Name style, and current (underline) and modified (yellow) styles are applied
-on top. For example, a current modified buffer has an underlined yellow name,
-and a modified terminal buffer has a yellow name. A modified buffer is
-yellow even when it is a terminal or No Name buffer. Configure them with
-`highlights.current`, `highlights.modified`, `highlights.term`, and
-`highlights.nofile`.
-
+These styles can be combined; configure them with `highlights.current`,
+`highlights.modified`, `highlights.term`, and `highlights.nofile`.
 Highlight groups may use `link` (for example, `nofile = { link = 'Comment' }`).
-The linked attributes are resolved and merged with the current and modified
-styles.
 
 ==============================================================================
 8. HEALTH CHECK                                           *bufctl-health*
 
 Run: >
-
     :checkhealth bufctl
+<
 
 This checks the Neovim version, optional |nvim-web-devicons| availability,
 module loading, and configuration.
