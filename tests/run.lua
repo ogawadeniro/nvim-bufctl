@@ -85,6 +85,9 @@ suite("config.lua", function()
   assert_eq(cfg.icons.term, "", "デフォルト icons.term は端末アイコン")
   assert_eq(type(cfg.window), "table", "window テーブルが存在する")
   assert_eq(cfg.window.border, "rounded", "デフォルト border は rounded")
+  assert_eq(cfg.window.max_width, 80, "デフォルト window.max_width は 80")
+  assert_eq(cfg.window.row, false, "デフォルト window.row は false (自動配置)")
+  assert_eq(cfg.window.col, false, "デフォルト window.col は false (自動配置)")
   assert_eq(type(cfg.keymaps), "table", "keymaps テーブルが存在する")
   assert_eq(cfg.keymaps.open, "<leader>b", "デフォルト keymaps.open は <leader>b")
 
@@ -203,6 +206,125 @@ suite("bufinfo.lua", function()
   -- クリーンアップ
   vim.api.nvim_buf_delete(test_buf, { force = true })
   vim.api.nvim_buf_delete(nofile_buf, { force = true })
+end)
+
+----------------------------------------------------------------------
+-- 同名バッファのディレクトリ表示 (bufinfo.lua)
+----------------------------------------------------------------------
+suite("同名バッファのディレクトリ表示", function()
+  local bufinfo = require("bufctl.bufinfo")
+  local win = vim.api.nvim_get_current_win()
+
+  local function find_item(items, bufnr)
+    for _, item in ipairs(items) do
+      if item.bufnr == bufnr then
+        return item
+      end
+    end
+    return nil
+  end
+
+  -- 同名 basename のバッファを別ディレクトリに2つ、重複しない名前を1つ作る
+  local buf_a = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(buf_a, "dir_a/same_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = buf_a })
+  local buf_b = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(buf_b, "dir_b/same_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = buf_b })
+  local unique_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(unique_buf, "unique_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = unique_buf })
+  -- 重複が存在する状況でも無名バッファは No Name のまま
+  local nofile_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_set_option_value("buflisted", true, { buf = nofile_buf })
+
+  local items = bufinfo.collect(win)
+  local item_a = find_item(items, buf_a)
+  local item_b = find_item(items, buf_b)
+  local unique_item = find_item(items, unique_buf)
+  local nofile_item = find_item(items, nofile_buf)
+  assert_true(item_a ~= nil and item_b ~= nil, "同名バッファの item が収集される")
+  assert_true(unique_item ~= nil, "重複しないバッファの item が収集される")
+  assert_true(nofile_item ~= nil, "無名バッファの item が収集される")
+  if item_a and item_b then
+    assert_eq(item_a.name, "dir_a/same_name.lua", "同名バッファ A に親ディレクトリが付与される")
+    assert_eq(item_b.name, "dir_b/same_name.lua", "同名バッファ B に親ディレクトリが付与される")
+    assert_eq(item_a.text:sub(item_a.name_start + 1, item_a.name_end), item_a.name,
+      "同名バッファ A の name_start〜name_end が表示名と一致する")
+    assert_eq(item_b.text:sub(item_b.name_start + 1, item_b.name_end), item_b.name,
+      "同名バッファ B の name_start〜name_end が表示名と一致する")
+  end
+  if unique_item then
+    assert_eq(unique_item.name, "unique_name.lua", "重複しないバッファは basename のみのまま")
+    assert_eq(unique_item.text:sub(unique_item.name_start + 1, unique_item.name_end), unique_item.name,
+      "重複しないバッファの name_start〜name_end が表示名と一致する")
+  end
+  if nofile_item then
+    assert_eq(nofile_item.name, "No Name", "重複が存在しても無名バッファは No Name のまま")
+  end
+
+  -- 相対名 (dirname が ".") やルート直下は親ディレクトリを付けない
+  local root_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(root_buf, "/root_dup_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = root_buf })
+  local sub_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(sub_buf, "/sub_root/root_dup_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = sub_buf })
+  items = bufinfo.collect(win)
+  local root_item = find_item(items, root_buf)
+  local sub_item = find_item(items, sub_buf)
+  if root_item then
+    assert_eq(root_item.name, "root_dup_name.lua", "ルート直下のバッファには親ディレクトリを付けない")
+  end
+  if sub_item then
+    assert_eq(sub_item.name, "sub_root/root_dup_name.lua", "ルート直下と同名のバッファは親ディレクトリで区別される")
+  end
+
+  -- 同じ親ディレクトリ名でも衝突する場合は祖先を遡って区別する
+  local deep_a = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(deep_a, "/bufctl_test_a/x/collision_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = deep_a })
+  local deep_b = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(deep_b, "/bufctl_test_b/x/collision_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = deep_b })
+  items = bufinfo.collect(win)
+  local deep_item_a = find_item(items, deep_a)
+  local deep_item_b = find_item(items, deep_b)
+  if deep_item_a and deep_item_b then
+    assert_eq(deep_item_a.name, "bufctl_test_a/x/collision_file.lua", "祖先ディレクトリまで遡って A を区別する")
+    assert_eq(deep_item_b.name, "bufctl_test_b/x/collision_file.lua", "祖先ディレクトリまで遡って B を区別する")
+  end
+
+  -- マルチバイトの親ディレクトリ名でもバイト位置の不変条件を維持する
+  local mb_a = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(mb_a, "日本語ディレクトリ/重複ファイル.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = mb_a })
+  local mb_b = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(mb_b, "別ディレクトリ/重複ファイル.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = mb_b })
+  items = bufinfo.collect(win)
+  local mb_item_a = find_item(items, mb_a)
+  local mb_item_b = find_item(items, mb_b)
+  if mb_item_a and mb_item_b then
+    assert_eq(mb_item_a.name, "日本語ディレクトリ/重複ファイル.lua", "マルチバイト親ディレクトリ A が付与される")
+    assert_eq(mb_item_b.name, "別ディレクトリ/重複ファイル.lua", "マルチバイト親ディレクトリ B が付与される")
+    assert_eq(mb_item_a.text:sub(mb_item_a.name_start + 1, mb_item_a.name_end), mb_item_a.name,
+      "マルチバイト表示名 A の name_start〜name_end が一致する")
+    assert_eq(mb_item_b.text:sub(mb_item_b.name_start + 1, mb_item_b.name_end), mb_item_b.name,
+      "マルチバイト表示名 B の name_start〜name_end が一致する")
+  end
+
+  -- 後始末
+  vim.api.nvim_buf_delete(mb_b, { force = true })
+  vim.api.nvim_buf_delete(mb_a, { force = true })
+  vim.api.nvim_buf_delete(deep_b, { force = true })
+  vim.api.nvim_buf_delete(deep_a, { force = true })
+  vim.api.nvim_buf_delete(sub_buf, { force = true })
+  vim.api.nvim_buf_delete(root_buf, { force = true })
+  vim.api.nvim_buf_delete(nofile_buf, { force = true })
+  vim.api.nvim_buf_delete(unique_buf, { force = true })
+  vim.api.nvim_buf_delete(buf_b, { force = true })
+  vim.api.nvim_buf_delete(buf_a, { force = true })
 end)
 
 ----------------------------------------------------------------------
@@ -554,6 +676,262 @@ suite("picker.lua (開閉)", function()
     vim.api.nvim_buf_delete(picker_bufnr, { force = true })
   end
   vim.api.nvim_buf_delete(test_buf, { force = true })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker の最大幅と省略表示
+----------------------------------------------------------------------
+suite("picker.lua (最大幅と省略表示)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 省略対象になる長い名前のバッファを用意する
+  local long_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(long_buf, "very_long_file_name_for_truncation_test.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = long_buf })
+
+  config.setup({ window = { max_width = 20 } })
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), "max_width 設定でもピッカーが開く")
+
+  if picker_winid and vim.api.nvim_win_is_valid(picker_winid) then
+    local lines = vim.api.nvim_buf_get_lines(picker_bufnr, 0, -1, false)
+    local long_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == long_buf then
+        long_row = i
+        break
+      end
+    end
+    assert_true(long_row ~= nil, "長い名前のバッファが一覧に含まれる")
+    if long_row then
+      local line = lines[long_row]
+      assert_true(vim.fn.strdisplaywidth(line) <= 20, "長い名前の行が max_width セル以内に収まる")
+      assert_eq(line:sub(-3), "…", "省略された行が '…' で終わる")
+    end
+    for _, line in ipairs(lines) do
+      assert_true(vim.fn.strdisplaywidth(line) <= 20, "すべての行が max_width セル以内に収まる")
+    end
+
+    local max_display = 0
+    for _, line in ipairs(lines) do
+      max_display = math.max(max_display, vim.fn.strdisplaywidth(line))
+    end
+    local wcfg = vim.api.nvim_win_get_config(picker_winid)
+    assert_true(wcfg.width <= 20 + 2, "ウィンドウ幅が max_width + 2 以下")
+    assert_eq(wcfg.width, max_display + 2, "ウィンドウ幅が描画後の最長行の表示幅 + 2 と一致する")
+
+    -- extmark の名前範囲が描画行内に収まり、省略記号を含まないことを確認する
+    local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
+    local marks = vim.api.nvim_buf_get_extmarks(picker_bufnr, ns, 0, -1, { details = true })
+    for _, mark in ipairs(marks) do
+      local row = mark[2] + 1
+      local line_len = #lines[row]
+      local end_col = mark[4].end_col
+      assert_true(mark[3] >= 0 and mark[3] <= line_len, "extmark の開始位置が描画行内に収まる")
+      assert_true(end_col >= mark[3] and end_col <= line_len, "extmark の終了位置が描画行内に収まる")
+      if long_row and row == long_row then
+        assert_true(end_col <= line_len - 3, "省略記号がハイライト範囲に含まれない")
+      end
+    end
+
+    -- ambiwidth=double でも省略後の表示幅が max_width を超えない
+    local orig_ambiwidth = vim.o.ambiwidth
+    vim.o.ambiwidth = "double"
+    local double_rows = picker:_layout()
+    local double_within = true
+    for _, row in ipairs(double_rows) do
+      if vim.fn.strdisplaywidth(row.text) > 20 then
+        double_within = false
+      end
+    end
+    vim.o.ambiwidth = orig_ambiwidth
+    assert_true(double_within, "ambiwidth=double でも省略後の描画行が max_width 以内に収まる")
+  end
+
+  -- 後始末: ピッカー・バッファ・設定・グローバルを元に戻す
+  picker:close()
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  vim.api.nvim_buf_delete(long_buf, { force = true })
+  config.setup({ window = { max_width = 80 } })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker のウィンドウ位置設定
+----------------------------------------------------------------------
+suite("picker.lua (ウィンドウ位置設定)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  local function open_once()
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    local picker = Picker.new()
+    picker:open()
+    local wcfg = nil
+    if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
+      wcfg = vim.api.nvim_win_get_config(picker.winid)
+    end
+    local bufnr = picker.bufnr
+    picker:close()
+    if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+      vim.api.nvim_buf_delete(bufnr, { force = true })
+    end
+    return wcfg
+  end
+
+  -- 未指定 (false) 時は従来の自動配置 (最下行の2行上・左端)
+  config.setup({ window = { row = false, col = false } })
+  local auto = open_once()
+  assert_true(auto ~= nil, "未指定時にピッカーが開く")
+  if auto then
+    assert_eq(auto.row, vim.opt.lines:get() - 2, "未指定時は row が画面下寄りの自動配置になる")
+    assert_eq(auto.col, 0, "未指定時は col が 0 になる")
+  end
+
+  -- row / col を指定した場合はその値が使われる
+  config.setup({ window = { row = 5, col = 10 } })
+  local fixed = open_once()
+  assert_true(fixed ~= nil, "位置指定でもピッカーが開く")
+  if fixed then
+    assert_eq(fixed.row, 5, "指定した window.row が反映される")
+    assert_eq(fixed.col, 10, "指定した window.col が反映される")
+  end
+
+  -- 一度数値で設定した後に false を渡すと自動配置に戻る
+  config.setup({ window = { row = false, col = false } })
+  local reset = open_once()
+  assert_true(reset ~= nil, "false 指定でもピッカーが開く")
+  if reset then
+    assert_eq(reset.row, vim.opt.lines:get() - 2, "false で row が自動配置に戻る")
+    assert_eq(reset.col, 0, "false で col が自動配置に戻る")
+  end
+
+  -- 数値以外 (文字列) を渡した場合は自動配置にフォールバックする
+  config.setup({ window = { row = "invalid", col = "invalid" } })
+  local fallback = open_once()
+  assert_true(fallback ~= nil, "数値以外の位置指定でもピッカーが開く")
+  if fallback then
+    assert_eq(fallback.row, vim.opt.lines:get() - 2, "数値以外の row は自動配置にフォールバックする")
+    assert_eq(fallback.col, 0, "数値以外の col は自動配置にフォールバックする")
+  end
+
+  -- 後始末: 設定・グローバルを元に戻す
+  config.setup({ window = { row = false, col = false } })
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker の削除後の幅再計算
+----------------------------------------------------------------------
+suite("picker.lua (削除後の幅再計算)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({ window = { max_width = 80 } })
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 最長行になる長い名前と、短い名前のバッファを用意する
+  local long_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(long_buf, "this_is_a_very_long_buffer_name_for_width_recalc_test.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = long_buf })
+  local short_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(short_buf, "short_name.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = short_buf })
+
+  local picker = Picker.new()
+  picker:open()
+  assert_true(picker.winid ~= nil and vim.api.nvim_win_is_valid(picker.winid), "ピッカーが開く")
+
+  local function max_line_width()
+    local lines = vim.api.nvim_buf_get_lines(picker.bufnr, 0, -1, false)
+    local max_width = 0
+    for _, line in ipairs(lines) do
+      max_width = math.max(max_width, vim.fn.strdisplaywidth(line))
+    end
+    return max_width
+  end
+
+  if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
+    local before_width = vim.api.nvim_win_get_config(picker.winid).width
+    assert_eq(before_width, max_line_width() + 2, "オープン時の幅が描画後の最長行の表示幅 + 2 と一致する")
+
+    -- 最長行のバッファを選択して削除する
+    local long_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == long_buf then
+        long_row = i
+        break
+      end
+    end
+    assert_true(long_row ~= nil, "削除対象の長い名前バッファが一覧に含まれる")
+    if long_row then
+      vim.api.nvim_win_set_cursor(picker.winid, { long_row, 0 })
+      picker:_on_delete()
+      local after_width = vim.api.nvim_win_get_config(picker.winid).width
+      assert_eq(after_width, max_line_width() + 2, "削除後の幅が残りの最長行の表示幅 + 2 へ再計算される")
+      assert_true(after_width < before_width, "最長行の削除でウィンドウ幅が縮む")
+    end
+  end
+
+  -- 後始末: ピッカーとテスト用バッファを閉じて元に戻す
+  local picker_bufnr = picker.bufnr
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    picker:close()
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+  if vim.api.nvim_buf_is_valid(long_buf) then
+    vim.api.nvim_buf_delete(long_buf, { force = true })
+  end
+  if vim.api.nvim_buf_is_valid(short_buf) then
+    vim.api.nvim_buf_delete(short_buf, { force = true })
+  end
+  config.setup({ window = { max_width = 80 } })
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved

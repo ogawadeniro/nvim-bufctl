@@ -68,15 +68,22 @@ require('bufctl').setup({
     close  = {"q", "<Esc>"}, -- Must be a table.
   },
   window = {
-    border  = 'rounded',
-    style   = 'minimal',
-    relative = 'editor',
-    anchor  = 'SW',
+    border    = 'rounded',
+    style     = 'minimal',
+    relative  = 'editor',
+    anchor    = 'SW',
+    max_width = 80, -- Max display width in cells; longer rows end with '…'.
+    row       = false, -- Window row; false uses the automatic placement.
+    col       = false, -- Window column; false uses the automatic placement.
   },
 })
 ```
 
+`row` / `col` are relative to `anchor` (default `'SW'`): with `SW`, `row` is the window's bottom edge and `col` its left edge. To place the picker at the top-left instead, set `anchor = 'NW'` with e.g. `row = 1, col = 1`. Passing `row = false` / `col = false` returns to the automatic placement (`row = lines - 2`, `col = 0`).
+
 All fields shown above are the defaults — omit any key to keep the default.
+
+When multiple open buffers share the same file name, the picker shows them with their parent directory (e.g. `a/init.lua`, `b/init.lua`) to tell them apart.
 
 Icon strings should not contain leading or trailing spaces; the plugin adds the spacing when rendering rows. `dir`, `term`, `file`, and `current` are followed by a space, while `modified` is preceded by a space, so trailing spaces on the former or a leading space on `modified` in custom icons would double the spacing.
 
