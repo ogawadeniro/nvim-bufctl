@@ -22,7 +22,6 @@ local HELP_TITLE = " BufCtl Help "
 local PREVIEW_TITLE = " BufCtl Preview "
 
 -- キーマップヘルプに並べるバッファ状態ラベルと対応ハイライトグループ
-local HELP_STYLE_INDENT = '  '
 local HELP_BUFFER_STYLES = {
     { label = 'Current buffer', hl = 'BufCtlNameNormalCurrent' },
     { label = 'Modified buffer', hl = 'BufCtlNameNormalModified' },
@@ -923,6 +922,8 @@ function Picker:_apply_highlights()
             vim.api.nvim_set_hl(0, 'BufCtlName' .. base.name .. attr.suffix, spec)
         end
     end
+    -- ヘルプ内のセクションヘッダは標準の見出しグループにリンクする
+    vim.api.nvim_set_hl(0, 'BufCtlHelpHeader', { link = 'Title' })
 end
 
 -- カーソル非表示 / cursorline / 行頭固定
@@ -1078,22 +1079,17 @@ function Picker:_help_lines()
         { key = keymaps.help, desc = 'Show keymap help' },
         { key = close_keys, desc = 'Close picker' },
     }
-    -- キー列の表示幅を揃える
-    local key_width = 0
+    local lines = { 'Key maps:' }
+    -- キーと説明は単一スペース区切りで並べる (列パディングは行わない)
     for _, entry in ipairs(entries) do
-        key_width = math.max(key_width, display_width(entry.key))
-    end
-    local lines = {}
-    for _, entry in ipairs(entries) do
-        local pad = string.rep(' ', key_width - display_width(entry.key) + 2)
-        table.insert(lines, entry.key .. pad .. entry.desc)
+        table.insert(lines, entry.key .. ' ' .. entry.desc)
     end
     -- バッファ状態ごとのラベル行を並べ、文字自体は _on_help で extmark により
     -- 実際のスタイル (下線・色) を適用する (説明単語は書かない)
     table.insert(lines, '')
     table.insert(lines, 'Buffer styles:')
     for _, style in ipairs(HELP_BUFFER_STYLES) do
-        table.insert(lines, HELP_STYLE_INDENT .. style.label)
+        table.insert(lines, style.label)
     end
     return lines
 end
@@ -1125,16 +1121,21 @@ function Picker:_on_help()
 
     local bufnr = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
-    -- ヘルプ内のバッファ状態ラベルに実際の文字スタイルを付ける
+    -- ヘルプ内のセクションヘッダとバッファ状態ラベルにハイライトを付ける
     -- (modifiable=false にする前に extmark を付与し、グループ未定義を避けるため先に定義する)
     self:_apply_highlights()
     for row, line in ipairs(lines) do
+        if line == 'Key maps:' or line == 'Buffer styles:' then
+            vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, 0, {
+                end_col = #line,
+                hl_group = 'BufCtlHelpHeader',
+            })
+        end
         for _, style in ipairs(HELP_BUFFER_STYLES) do
-            if line == HELP_STYLE_INDENT .. style.label then
-                -- 先頭インデントは含めずラベル文字列のみを覆う
-                local start_col = #HELP_STYLE_INDENT
-                vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, start_col, {
-                    end_col = start_col + #style.label,
+            if line == style.label then
+                -- インデントはなくラベル文字列全体を覆う
+                vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, 0, {
+                    end_col = #style.label,
                     hl_group = style.hl,
                 })
             end
