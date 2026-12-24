@@ -8,15 +8,10 @@ local defaults = {
     notifications = true,
     -- 各バッファ種別に付与するアイコン文字列（前後スペースを含めない。余白は表示行の構築側で付与する）
     icons = {
-        dir = "󰉋",
+        -- no_name は無名バッファ (No Name) の行に使う (表示幅1セルのアイコン)
+        no_name = "󱪟",
         term = "",
         file = "",
-        -- current は互換性のため残しているが表示には使わない
-        -- (カレントバッファは名前の下線 highlights.current で示す)
-        current = "▶",
-        -- modified は互換性のため残しているが表示には使わない
-        -- (変更ありバッファは名前の太字 highlights.modified で示す)
-        modified = "",
     },
     -- フロートウィンドウの設定 (nvim_open_win に渡す)
     window = {
@@ -58,8 +53,6 @@ local defaults = {
         term = { fg = '#a6e3a1' },
         -- 無名バッファ (No Name) の名前の色
         nofile = { fg = '#6c7086' },
-        -- indicator は後方互換のため残しているが表示には使わない
-        indicator = { fg = '#89b4fa', bold = true },
     },
 }
 

@@ -129,11 +129,12 @@ function M.collect(pre_winid)
         local is_current = info.windows ~= nil and vim.tbl_contains(info.windows, pre_winid)
 
         -- アイコン決定: 端末 > 無名 > devicons > フォールバック
+        -- 無名バッファ (No Name) は no_name アイコン (デフォルト 󱪟) を使う
         local icon, icon_hl
         if is_term then
             icon = ico.term
         elseif raw_name == "No Name" then
-            icon = ico.dir
+            icon = ico.no_name
         else
             if dev then
                 local ext = vim.fn.fnamemodify(raw_name, ":e")
