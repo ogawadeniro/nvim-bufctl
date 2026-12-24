@@ -9,9 +9,7 @@ local M = {}
 -- ユーザー設定をマージ。キーマップ・アイコン・ウィンドウ設定を上書き可能
 function M.setup(opts)
     config.setup(opts)
-    vim.api.nvim_set_keymap("n", config.get().keymaps.open, '', {
-        noremap = true,
-        callback = M.open,
+    vim.keymap.set("n", config.get().keymaps.open, M.open, {
         desc = 'BufCtl: open buffer picker',
     })
 end

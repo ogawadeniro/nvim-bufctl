@@ -132,6 +132,14 @@ suite("bufinfo.lua", function()
     assert_eq(type(item.is_modified), "boolean", "各 item に is_modified が含まれる")
     assert_eq(type(item.is_term), "boolean", "各 item に is_term が含まれる")
     assert_eq(type(item.icon), "string", "各 item に icon が含まれる")
+    assert_eq(type(item.icon_start), "number", "各 item に icon_start が含まれる")
+    assert_eq(type(item.name_start), "number", "各 item に name_start が含まれる")
+    assert_eq(type(item.name_end), "number", "各 item に name_end が含まれる")
+    -- 位置情報が表示行のバイト位置として正しいか
+    assert_eq(item.text:sub(item.icon_start + 1, item.icon_start + #item.icon), item.icon,
+      "icon_start から icon の文字列が一致する")
+    assert_eq(item.text:sub(item.name_start + 1, item.name_end), item.name,
+      "name_start〜name_end が name と一致する")
 
     if item.bufnr == test_buf then
       found_test = true
@@ -149,6 +157,90 @@ suite("bufinfo.lua", function()
   -- クリーンアップ
   vim.api.nvim_buf_delete(test_buf, { force = true })
   vim.api.nvim_buf_delete(nofile_buf, { force = true })
+end)
+
+----------------------------------------------------------------------
+-- devicons の遅延ロードと位置情報
+----------------------------------------------------------------------
+suite("devicons と位置情報", function()
+  local orig_devicons = package.loaded["nvim-web-devicons"]
+  -- devicons 未ロード状態から始める (bufinfo のキャッシュもリセット)
+  package.loaded["nvim-web-devicons"] = nil
+  package.loaded["bufctl.bufinfo"] = nil
+  local bufinfo = require("bufctl.bufinfo")
+  local Picker = require("bufctl.picker")
+
+  local mock_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(mock_buf, "mock_file.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = mock_buf })
+
+  local function find_item(items)
+    for _, item in ipairs(items) do
+      if item.bufnr == mock_buf then
+        return item
+      end
+    end
+    return nil
+  end
+
+  -- devicons 不在時はフォールバックアイコンになる
+  local item_before = find_item(bufinfo.collect(vim.fn.win_getid()))
+  assert_true(item_before ~= nil, "モックバッファの item が収集される")
+  if item_before then
+    assert_eq(item_before.icon_hl, nil, "devicons 不在時は icon_hl が nil")
+  end
+
+  -- 後から devicons がロードされた状況を模擬する
+  package.loaded["nvim-web-devicons"] = {
+    get_icon = function(name, ext)
+      return "X", "DevIconMock"
+    end,
+  }
+  local mock_item = find_item(bufinfo.collect(vim.fn.win_getid()))
+  assert_true(mock_item ~= nil, "devicons ロード後の collect で item が取得できる")
+  if mock_item then
+    assert_eq(mock_item.icon, "X", "後からロードした devicons のアイコンが採用される")
+    assert_eq(mock_item.icon_hl, "DevIconMock", "devicons のハイライトが設定される")
+    assert_eq(mock_item.icon_start, 2, "icon_start が prefix のバイト長と一致する")
+    assert_eq(mock_item.name_start, 4, "name_start が icon + 空白の次を指す")
+    assert_eq(mock_item.name_end, 4 + #"mock_file.lua", "name_end が名前の末尾を指す")
+
+    -- Picker:_render が位置情報どおりの extmark を設定するか確認
+    local picker = Picker.new()
+    picker.bufnr = vim.api.nvim_create_buf(false, true)
+    picker.items = { mock_item }
+    picker:_render()
+
+    local ns = vim.api.nvim_get_namespaces()["bufctl_icons"]
+    local marks = vim.api.nvim_buf_get_extmarks(picker.bufnr, ns, 0, -1, { details = true })
+    local name_mark, icon_mark
+    for _, mark in ipairs(marks) do
+      local details = mark[4]
+      if details.hl_group == "Normal" then
+        name_mark = { mark[3], details.end_col }
+      elseif details.hl_group == "DevIconMock" then
+        icon_mark = { mark[3], details.end_col }
+      end
+    end
+    assert_true(name_mark ~= nil, "ファイル名の extmark が設定される")
+    assert_true(icon_mark ~= nil, "アイコンの extmark が設定される")
+    if name_mark then
+      assert_eq(name_mark[1], mock_item.name_start, "ファイル名 extmark の開始位置が name_start と一致する")
+      assert_eq(name_mark[2], mock_item.name_end, "ファイル名 extmark の終了位置が name_end と一致する")
+    end
+    if icon_mark then
+      assert_eq(icon_mark[1], mock_item.icon_start, "アイコン extmark の開始位置が icon_start と一致する")
+      assert_eq(icon_mark[2], mock_item.name_start - 1, "アイコン extmark の終了位置が icon の末尾と一致する")
+    end
+    vim.api.nvim_buf_delete(picker.bufnr, { force = true })
+  end
+
+  -- 後始末: モックとキャッシュを元に戻す
+  vim.api.nvim_buf_delete(mock_buf, { force = true })
+  package.loaded["nvim-web-devicons"] = orig_devicons
+  -- bufinfo 内部の devicons キャッシュをリセットするため再ロード
+  package.loaded["bufctl.bufinfo"] = nil
+  require("bufctl.bufinfo")
 end)
 
 ----------------------------------------------------------------------
