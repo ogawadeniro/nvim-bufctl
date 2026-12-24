@@ -21,6 +21,9 @@ local PICKER_TITLE = " BufCtl "
 local HELP_TITLE = " BufCtl Help "
 local PREVIEW_TITLE = " BufCtl Preview "
 
+-- キーマップヘルプのセクション配下の行に付けるインデント (半角スペース2つ)
+local HELP_INDENT = '  '
+
 -- キーマップヘルプに並べるバッファ状態ラベルと対応ハイライトグループ
 local HELP_BUFFER_STYLES = {
     { label = 'Current buffer', hl = 'BufCtlNameNormalCurrent' },
@@ -1080,16 +1083,16 @@ function Picker:_help_lines()
         { key = close_keys, desc = 'Close picker' },
     }
     local lines = { 'Key maps:' }
-    -- キーと説明は単一スペース区切りで並べる (列パディングは行わない)
+    -- キーと説明は2スペースインデントし、単一スペース区切りで並べる (列パディングは行わない)
     for _, entry in ipairs(entries) do
-        table.insert(lines, entry.key .. ' ' .. entry.desc)
+        table.insert(lines, HELP_INDENT .. entry.key .. ' ' .. entry.desc)
     end
-    -- バッファ状態ごとのラベル行を並べ、文字自体は _on_help で extmark により
+    -- バッファ状態ごとのラベル行もインデントして並べ、文字自体は _on_help で extmark により
     -- 実際のスタイル (下線・色) を適用する (説明単語は書かない)
     table.insert(lines, '')
     table.insert(lines, 'Buffer styles:')
     for _, style in ipairs(HELP_BUFFER_STYLES) do
-        table.insert(lines, style.label)
+        table.insert(lines, HELP_INDENT .. style.label)
     end
     return lines
 end
@@ -1132,10 +1135,10 @@ function Picker:_on_help()
             })
         end
         for _, style in ipairs(HELP_BUFFER_STYLES) do
-            if line == style.label then
-                -- インデントはなくラベル文字列全体を覆う
-                vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, 0, {
-                    end_col = #style.label,
+            if line == HELP_INDENT .. style.label then
+                -- 先頭のインデント2スペースは含めず、ラベル文字列のみを覆う
+                vim.api.nvim_buf_set_extmark(bufnr, HELP_NS, row - 1, #HELP_INDENT, {
+                    end_col = #HELP_INDENT + #style.label,
                     hl_group = style.hl,
                 })
             end
