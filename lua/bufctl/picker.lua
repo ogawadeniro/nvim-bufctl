@@ -610,6 +610,10 @@ function Picker:_setup_keymaps()
         noremap = true,
         callback = function() self:_on_preview() end,
     })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.preview_focus, "", {
+        noremap = true,
+        callback = function() self:_on_preview_focus() end,
+    })
     vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.help, "", {
         noremap = true,
         callback = function() self:_on_help() end,
@@ -619,6 +623,24 @@ function Picker:_setup_keymaps()
             callback = function() self:close() end,
         })
     end
+    -- 再オープン時にもプレビュー側のフォーカスキーを最新設定へ追従させる
+    self:_setup_preview_keymaps()
+end
+
+-- プレビュー内のキーマップ設定 (フォーカス切り替えのみ)
+function Picker:_setup_preview_keymaps()
+    local buf = self.preview_bufnr
+    if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+        return
+    end
+    -- 前回の設定で登録したキーが残らないよう、プレビューバッファのノーマルマップを削除してから登録する
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, 'n')) do
+        vim.api.nvim_buf_del_keymap(buf, 'n', map.lhs)
+    end
+    vim.api.nvim_buf_set_keymap(buf, 'n', config.get().keymaps.preview_focus, '', {
+        noremap = true,
+        callback = function() self:_on_preview_focus() end,
+    })
 end
 
 -- キーマップヘルプの表示行を生成する
@@ -635,6 +657,7 @@ function Picker:_help_lines()
         { key = keymaps.tab, desc = '新しいタブで開く' },
         { key = keymaps.delete, desc = 'バッファを削除' },
         { key = keymaps.preview, desc = 'バッファをプレビュー表示' },
+        { key = keymaps.preview_focus, desc = 'ピッカーとプレビューを行き来' },
         { key = keymaps.help, desc = 'キーマップヘルプを表示' },
         { key = close_keys, desc = 'ピッカーを閉じる' },
     }
@@ -748,6 +771,8 @@ function Picker:_render_preview(item)
         width = geo.width,
         height = geo.height,
     })
+    -- 再表示やキー変更時にもプレビュー側のフォーカスキーを最新にする
+    self:_setup_preview_keymaps()
 end
 
 -- プレビューが開いていれば選択行のバッファへ追従させ、対象が無ければ閉じる
@@ -770,7 +795,7 @@ function Picker:_update_preview()
     self:_render_preview(item)
 end
 
--- P: 選択中バッファのプレビューをトグル表示する
+-- p: 選択中バッファのプレビューをトグル表示する
 function Picker:_on_preview()
     local item = self:_selected_item()
     if not item then
@@ -797,13 +822,13 @@ function Picker:_on_preview()
     vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
 
     local cfg = config.get()
-    -- focusable=false にしてフォーカスはピッカーのまま維持する
+    -- focusable=true でフォーカス移動を許可する (enter=false なので開いた直後はピッカーのまま)
     local winid = vim.api.nvim_open_win(bufnr, false, {
         width = geo.width,
         height = geo.height,
         row = geo.row,
         col = geo.col,
-        focusable = false,
+        focusable = true,
         border = cfg.window.border,
         style = cfg.window.style,
         relative = 'editor',
@@ -812,8 +837,29 @@ function Picker:_on_preview()
     self.preview_winid = winid
     self.preview_bufnr = bufnr
     self:_store_preview_state()
-    -- filetype の反映も含めて描画する
+    -- filetype の反映とキーマップ設定も含めて描画する
     self:_render_preview(item)
+end
+
+-- P: ピッカーとプレビューの間でフォーカスを切り替える
+function Picker:_on_preview_focus()
+    -- 外部操作で無効になったプレビュー状態を掃除する
+    self:_cleanup_invalid_preview()
+    -- プレビューが無い・無効なら何もせず現在のフォーカスを維持する
+    if not (self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid)
+        and self.preview_bufnr and vim.api.nvim_buf_is_valid(self.preview_bufnr)) then
+        return
+    end
+    local current = vim.api.nvim_get_current_win()
+    if current == self.preview_winid then
+        -- プレビューにいる場合はピッカーへ戻る
+        if self.winid and vim.api.nvim_win_is_valid(self.winid) then
+            vim.fn.win_gotoid(self.winid)
+        end
+    elseif self.winid and vim.api.nvim_win_is_valid(self.winid) and current == self.winid then
+        -- ピッカーにいる場合はプレビューへ移動する
+        vim.fn.win_gotoid(self.preview_winid)
+    end
 end
 
 -- Enter: 選択行のバッファに移動
