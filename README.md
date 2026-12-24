@@ -51,10 +51,9 @@ Plug 'ogawadeniro/nvim-bufctl'
 vim.pack.add('https://github.com/ogawadeniro/nvim-bufctl')
 ```
 
-
 ## Setup
 
-explicit `setup()` call is required.  
+An explicit `setup()` call is required.
 
 defaults:
 
@@ -144,7 +143,7 @@ one-space right padding. After the left padding comes the buffer icon
 (`no_name`, `term`, or `file`), followed by a single space and the buffer
 name, so the file-type icon column lines up on every row. `no_name` is used
 for `No Name` buffers. Leading or trailing spaces on any icon add extra
-
+spacing.
 
 Buffer state is shown by styling the buffer name rather than by an extra
 icon or leading slot:
