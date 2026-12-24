@@ -358,6 +358,36 @@ end
 -- nvim_open_win が受け付ける anchor の値
 local VALID_ANCHORS = { NW = true, NE = true, SW = true, SE = true }
 
+-- タブラインの表示高さ (行) を返す。非表示なら 0
+local function tabline_height()
+    if vim.o.showtabline == 2 then
+        return 1
+    elseif vim.o.showtabline == 1 and vim.fn.tabpagenr('$') > 1 then
+        return 1
+    end
+    return 0
+end
+
+-- ステータスラインの表示高さ (行) を返す。非表示なら 0
+-- フロートウィンドウ (ピッカーなど) は表示数に数えない
+local function statusline_height()
+    local laststatus = vim.o.laststatus
+    if laststatus == 0 then
+        return 0
+    elseif laststatus == 1 then
+        -- 現在のタブページ内の非フロートウィンドウが2つ以上あるときだけ表示される
+        local count = 0
+        for _, winid in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+            if vim.api.nvim_win_get_config(winid).relative == '' then
+                count = count + 1
+            end
+        end
+        return count >= 2 and 1 or 0
+    end
+    -- laststatus が 2 または 3 のときは常に表示される
+    return 1
+end
+
 -- ウィンドウ状態に応じて: アクティブ→閉じる / 表示中→移動 / 未表示→作成
 -- 描画を続けるべき場合は true、アクティブ時に閉じた場合は false を返す
 function Picker:_ensure_window(rows)
@@ -385,16 +415,19 @@ function Picker:_ensure_window(rows)
 
     -- position から anchor / row / col を算出する (不正な値は bottom-left にフォールバック)
     local position = cfg.window.position
+    -- タブライン・ステータスライン分のマージン (非表示なら 0 で画面端に密着)
+    local top_margin = tabline_height()
+    local bottom_margin = statusline_height()
     local anchor, row, col
     if position == 'top-left' then
-        anchor, row, col = 'NW', 0, 0
+        anchor, row, col = 'NW', top_margin, 0
     elseif position == 'top-right' then
-        anchor, row, col = 'NE', 0, vim.o.columns
+        anchor, row, col = 'NE', top_margin, vim.o.columns
     elseif position == 'bottom-right' then
-        anchor, row, col = 'SE', vim.o.lines - vim.o.cmdheight, vim.o.columns
+        anchor, row, col = 'SE', vim.o.lines - vim.o.cmdheight - bottom_margin, vim.o.columns
     else
         -- 'bottom-left' と不正値は画面左下に配置する
-        anchor, row, col = 'SW', vim.o.lines - vim.o.cmdheight, 0
+        anchor, row, col = 'SW', vim.o.lines - vim.o.cmdheight - bottom_margin, 0
     end
     -- anchor は有効な4値の文字列のときだけ上書きする (不正値は position 由来に戻す)
     if type(cfg.window.anchor) == 'string' and VALID_ANCHORS[cfg.window.anchor] then
