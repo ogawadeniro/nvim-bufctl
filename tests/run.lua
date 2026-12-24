@@ -93,6 +93,7 @@ suite("config.lua", function()
   assert_eq(cfg.keymaps.split, "s", "デフォルト keymaps.split は s")
   assert_eq(cfg.keymaps.vsplit, "v", "デフォルト keymaps.vsplit は v")
   assert_eq(cfg.keymaps.tab, "t", "デフォルト keymaps.tab は t")
+  assert_eq(cfg.keymaps.help, "g?", "デフォルト keymaps.help は g?")
 
   -- setup() によるマージ
   config.setup({ icons = { dir = "TEST" }, window = { border = "single" } })
@@ -1228,6 +1229,227 @@ suite("picker.lua (キーマップ再設定)", function()
   config.setup({})
   vim.g.bufctl_bufnr = orig_bufnr
   vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  vim.fn.win_gotoid(orig_win)
+end)
+
+----------------------------------------------------------------------
+-- Picker のキーマップヘルプ
+----------------------------------------------------------------------
+suite("picker.lua (キーマップヘルプ)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+  config.setup({})
+
+  -- グローバルと既存ウィンドウ・guicursor を保存して後で元に戻す
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_win = vim.api.nvim_get_current_win()
+  vim.g.bufctl_bufnr = nil
+  vim.g.bufctl_winid = nil
+  vim.g.bufctl_help_winid = nil
+  vim.g.bufctl_help_bufnr = nil
+  vim.g.bufctl_orig_guicursor = nil
+
+  -- 表示対象のバッファを用意する
+  local test_buf = vim.api.nvim_create_buf(true, false)
+  vim.api.nvim_buf_set_name(test_buf, "help_test_target.lua")
+  vim.api.nvim_set_option_value("buflisted", true, { buf = test_buf })
+
+  -- 指定バッファのローカルキーマップを実行する
+  local function run_buf_map(bufnr, lhs)
+    if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+      return false
+    end
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "n")) do
+      if map.lhs == lhs and type(map.callback) == "function" then
+        map.callback()
+        return true
+      end
+    end
+    return false
+  end
+
+  -- ヘルプ内容に設定中のキーがすべて含まれるか確認する
+  local function assert_help_content(bufnr, prefix)
+    local content = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
+    local cfg = config.get()
+    local keys = {
+      cfg.keymaps.select, cfg.keymaps.split, cfg.keymaps.vsplit,
+      cfg.keymaps.tab, cfg.keymaps.delete, cfg.keymaps.help,
+    }
+    for _, lhs in ipairs(keys) do
+      assert_true(content:find(lhs, 1, true) ~= nil, prefix .. "にキー " .. lhs .. " が含まれる")
+    end
+    for _, lhs in ipairs(cfg.keymaps.close) do
+      assert_true(content:find(lhs, 1, true) ~= nil, prefix .. "に close キー " .. lhs .. " が含まれる")
+    end
+  end
+
+  local picker = Picker.new()
+  picker:open()
+  local picker_winid = picker.winid
+  local picker_bufnr = picker.bufnr
+  assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid), "ヘルプテスト用ピッカーが開く")
+
+  -- g? でヘルプが開き、グローバルにも状態が保存される
+  assert_true(run_buf_map(picker_bufnr, "g?"), "g? のキーマップが登録されている")
+  local help_winid = picker.help_winid
+  local help_bufnr = picker.help_bufnr
+  assert_true(help_winid ~= nil and vim.api.nvim_win_is_valid(help_winid), "g? でヘルプウィンドウが開く")
+  assert_true(help_bufnr ~= nil and vim.api.nvim_buf_is_valid(help_bufnr), "ヘルプバッファが作成される")
+  assert_eq(vim.g.bufctl_help_winid, help_winid, "ヘルプ winid がグローバルに保存される")
+  assert_eq(vim.g.bufctl_help_bufnr, help_bufnr, "ヘルプ bufnr がグローバルに保存される")
+  assert_eq(vim.api.nvim_get_current_win(), help_winid, "ヘルプ表示中はヘルプウィンドウがカレントになる")
+  if help_bufnr and vim.api.nvim_buf_is_valid(help_bufnr) then
+    assert_eq(vim.api.nvim_get_option_value("modifiable", { buf = help_bufnr }), false,
+      "ヘルプバッファは modifiable=false")
+    assert_eq(vim.api.nvim_get_option_value("readonly", { buf = help_bufnr }), true,
+      "ヘルプバッファは readonly=true")
+    assert_eq(vim.api.nvim_get_option_value("bufhidden", { buf = help_bufnr }), "wipe",
+      "ヘルプバッファは bufhidden=wipe")
+    assert_help_content(help_bufnr, "ヘルプ")
+  end
+
+  -- ヘルプウィンドウで q を実行すると閉じてピッカーへフォーカスが戻る
+  assert_true(run_buf_map(help_bufnr, "q"), "ヘルプウィンドウに q のキーマップが登録されている")
+  assert_true(help_winid == nil or not vim.api.nvim_win_is_valid(help_winid),
+    "q でヘルプウィンドウが閉じる")
+  assert_true(not vim.api.nvim_buf_is_valid(help_bufnr), "q でヘルプバッファも破棄される")
+  assert_eq(vim.api.nvim_get_current_win(), picker_winid, "ヘルプを閉じるとピッカーへフォーカスが戻る")
+  assert_eq(picker.help_winid, nil, "ヘルプを閉じると help_winid がクリアされる")
+  assert_eq(vim.g.bufctl_help_winid, nil, "ヘルプを閉じるとグローバルの winid がクリアされる")
+  assert_eq(vim.g.bufctl_help_bufnr, nil, "ヘルプを閉じるとグローバルの bufnr がクリアされる")
+  -- ヘルプを閉じた後もピッカーのキーマップが有効なまま
+  local split_map = vim.fn.maparg("s", "n", false, true)
+  assert_true(type(split_map) == "table" and type(split_map.callback) == "function",
+    "ヘルプを閉じた後もピッカーのキーマップが有効")
+
+  -- ヘルプ表示中に g? を押すと閉じてピッカーへ戻る (トグル)
+  assert_true(run_buf_map(picker_bufnr, "g?"), "再度 g? でヘルプが開く")
+  local toggle_help_winid = picker.help_winid
+  local toggle_help_bufnr = picker.help_bufnr
+  assert_true(toggle_help_winid ~= nil and vim.api.nvim_win_is_valid(toggle_help_winid),
+    "トグルテスト用ヘルプが開く")
+  assert_true(run_buf_map(toggle_help_bufnr, "g?"), "ヘルプウィンドウに g? のキーマップが登録されている")
+  assert_true(not vim.api.nvim_win_is_valid(toggle_help_winid), "ヘルプ表示中の g? でヘルプが閉じる")
+  assert_eq(vim.api.nvim_get_current_win(), picker_winid, "g? でヘルプを閉じるとピッカーへ戻る")
+
+  -- ヘルプ表示中に <Esc> で閉じる
+  assert_true(run_buf_map(picker_bufnr, "g?"), "Esc テスト用に g? でヘルプが開く")
+  local esc_help_winid = picker.help_winid
+  local esc_help_bufnr = picker.help_bufnr
+  assert_true(run_buf_map(esc_help_bufnr, "<Esc>"),
+    "ヘルプウィンドウに <Esc> のキーマップが登録されている")
+  assert_true(not vim.api.nvim_win_is_valid(esc_help_winid), "<Esc> でヘルプウィンドウが閉じる")
+  assert_eq(vim.api.nvim_get_current_win(), picker_winid, "<Esc> でヘルプを閉じるとピッカーへ戻る")
+  assert_true(not vim.api.nvim_buf_is_valid(esc_help_bufnr), "<Esc> でヘルプバッファも破棄される")
+
+  -- ヘルプ表示中にピッカーを close するとヘルプも閉じる
+  assert_true(run_buf_map(picker_bufnr, "g?"), "close テスト用に g? でヘルプが開く")
+  local help_winid2 = picker.help_winid
+  assert_true(help_winid2 ~= nil and vim.api.nvim_win_is_valid(help_winid2),
+    "close テスト用ヘルプウィンドウが開く")
+  picker:close()
+  assert_true(help_winid2 == nil or not vim.api.nvim_win_is_valid(help_winid2),
+    "ピッカーを close するとヘルプウィンドウも閉じる")
+  assert_eq(vim.g.bufctl_help_winid, nil, "ピッカー close 後にグローバルの help winid がクリアされる")
+  assert_true(picker_bufnr == nil or not vim.api.nvim_buf_is_valid(picker_bufnr)
+    or not vim.api.nvim_win_is_valid(picker_winid), "ピッカーも閉じる")
+  if picker_bufnr and vim.api.nvim_buf_is_valid(picker_bufnr) then
+    vim.api.nvim_buf_delete(picker_bufnr, { force = true })
+  end
+
+  -- カスタム keymaps.help でヘルプを開き、内容にも反映される
+  config.setup({ keymaps = { help = "K" } })
+  local picker_custom = Picker.new()
+  picker_custom:open()
+  local custom_winid = picker_custom.winid
+  local custom_bufnr = picker_custom.bufnr
+  assert_true(custom_winid ~= nil and vim.api.nvim_win_is_valid(custom_winid),
+    "カスタムキー用ピッカーが開く")
+  assert_eq(vim.fn.maparg("g?", "n"), "", "カスタム help 設定時はデフォルトの g? が登録されない")
+  assert_true(run_buf_map(custom_bufnr, "K"), "カスタムキー K でヘルプが開く")
+  local custom_help_bufnr = picker_custom.help_bufnr
+  assert_true(custom_help_bufnr ~= nil and vim.api.nvim_buf_is_valid(custom_help_bufnr),
+    "カスタムキーでヘルプバッファが作成される")
+  assert_help_content(custom_help_bufnr, "カスタムキーのヘルプ")
+  assert_true(run_buf_map(custom_help_bufnr, "K"), "ヘルプウィンドウでもカスタムキー K で閉じられる")
+  assert_eq(vim.api.nvim_get_current_win(), custom_winid, "K で閉じるとカスタムピッカーへ戻る")
+  picker_custom:close()
+  if custom_bufnr and vim.api.nvim_buf_is_valid(custom_bufnr) then
+    vim.api.nvim_buf_delete(custom_bufnr, { force = true })
+  end
+
+  -- ヘルプ表示中に新しい Picker を開いても孤児ヘルプが残らない
+  config.setup({})
+  local picker_orphan = Picker.new()
+  picker_orphan:open()
+  local orphan_winid = picker_orphan.winid
+  local orphan_bufnr = picker_orphan.bufnr
+  assert_true(run_buf_map(orphan_bufnr, "g?"), "孤児テスト用に g? でヘルプが開く")
+  local orphan_help_winid = picker_orphan.help_winid
+  local orphan_help_bufnr = picker_orphan.help_bufnr
+  assert_eq(vim.api.nvim_get_current_win(), orphan_help_winid, "孤児テストではヘルプがカレント")
+  local next_picker = Picker.new()
+  assert_true(not vim.api.nvim_win_is_valid(orphan_help_winid),
+    "新しい Picker 作成時にヘルプウィンドウが閉じられる")
+  assert_true(not vim.api.nvim_buf_is_valid(orphan_help_bufnr),
+    "新しい Picker 作成時にヘルプバッファも破棄される")
+  assert_eq(vim.api.nvim_get_current_win(), orphan_winid,
+    "新しい Picker 作成時にピッカーへフォーカスが戻る")
+  assert_true(next_picker.pre_winid ~= orphan_help_winid,
+    "新しい Picker の pre_winid にヘルプウィンドウを採用しない")
+  assert_eq(vim.g.bufctl_help_winid, nil, "孤児ヘルプを閉じた後はグローバルがクリアされる")
+  -- ピッカーがアクティブなので open() は既存のトグル動作で閉じる
+  next_picker:open()
+  assert_true(not vim.api.nvim_win_is_valid(orphan_winid),
+    "ヘルプ表示中に新しい Picker を open() すると既存ピッカーがトグルで閉じる")
+  if orphan_bufnr and vim.api.nvim_buf_is_valid(orphan_bufnr) then
+    vim.api.nvim_buf_delete(orphan_bufnr, { force = true })
+  end
+
+  -- ヘルプウィンドウが外部操作で閉じられてもバッファが残らず、再度 g? で開ける
+  local picker_ext = Picker.new()
+  picker_ext:open()
+  local ext_winid = picker_ext.winid
+  local ext_bufnr = picker_ext.bufnr
+  assert_true(ext_winid ~= nil and vim.api.nvim_win_is_valid(ext_winid),
+    "外部クローズテスト用ピッカーが開く")
+  assert_true(run_buf_map(ext_bufnr, "g?"), "外部クローズテスト用に g? でヘルプが開く")
+  local ext_help_winid = picker_ext.help_winid
+  local ext_help_bufnr = picker_ext.help_bufnr
+  vim.api.nvim_win_close(ext_help_winid, true)
+  assert_true(not vim.api.nvim_buf_is_valid(ext_help_bufnr),
+    "外部操作でヘルプウィンドウを閉じると bufhidden=wipe でバッファも消える")
+  vim.fn.win_gotoid(ext_winid)
+  assert_true(run_buf_map(ext_bufnr, "g?"), "無効なヘルプ状態の後でも g? で再度ヘルプが開く")
+  local ext_help_winid2 = picker_ext.help_winid
+  assert_true(ext_help_winid2 ~= nil and vim.api.nvim_win_is_valid(ext_help_winid2),
+    "無効なヘルプ状態を掃除して新しいヘルプウィンドウが開く")
+  assert_true(ext_help_winid2 ~= ext_help_winid, "新しいヘルプウィンドウが作り直される")
+  assert_eq(vim.g.bufctl_help_winid, ext_help_winid2, "新しいヘルプ winid がグローバルに保存される")
+  picker_ext:close()
+  assert_true(not vim.api.nvim_win_is_valid(ext_help_winid2),
+    "ピッカー close で新しいヘルプも閉じる")
+  if ext_bufnr and vim.api.nvim_buf_is_valid(ext_bufnr) then
+    vim.api.nvim_buf_delete(ext_bufnr, { force = true })
+  end
+
+  -- 後始末: バッファ・設定・グローバルを元に戻す
+  if vim.api.nvim_buf_is_valid(test_buf) then
+    vim.api.nvim_buf_delete(test_buf, { force = true })
+  end
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
   vim.g.bufctl_orig_guicursor = orig_guicursor_saved
   vim.opt.guicursor = orig_guicursor
   vim.fn.win_gotoid(orig_win)

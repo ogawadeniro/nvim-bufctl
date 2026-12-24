@@ -47,11 +47,31 @@ function Picker.new()
     -- 前回のピッカー情報をグローバルから引き継ぐ (再表示時に再利用)
     self.bufnr = vim.g.bufctl_bufnr
     self.winid = vim.g.bufctl_winid
-    -- ピッカーを開く直前のウィンドウ (Enter で戻る先)
-    self.pre_winid = vim.fn.win_getid()
     self.items = {}
     self.longest = 0
+    -- キーマップヘルプの状態もグローバルから引き継ぐ
+    self.help_winid = vim.g.bufctl_help_winid
+    self.help_bufnr = vim.g.bufctl_help_bufnr
+    -- 無効になったヘルプ状態が残っていれば掃除する
+    if not (self.help_winid and vim.api.nvim_win_is_valid(self.help_winid)) then
+        self.help_winid = nil
+        self.help_bufnr = nil
+    end
+    self:_store_help_state()
+    -- ヘルプにフォーカスがある状態で新しい Picker が作られたら、孤児ヘルプを閉じて
+    -- ピッカーへフォーカスを戻す (pre_winid にヘルプウィンドウを採用しない)
+    if self.help_winid and vim.api.nvim_get_current_win() == self.help_winid then
+        self:_close_help(true)
+    end
+    -- ピッカーを開く直前のウィンドウ (Enter で戻る先)
+    self.pre_winid = vim.fn.win_getid()
     return self
+end
+
+-- ヘルプ状態をグローバルへ保存する (nil はクリア)
+function Picker:_store_help_state()
+    vim.g.bufctl_help_winid = self.help_winid
+    vim.g.bufctl_help_bufnr = self.help_bufnr
 end
 
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
@@ -147,11 +167,34 @@ function Picker:close()
         vim.opt.guicursor = vim.g.bufctl_orig_guicursor
         vim.g.bufctl_orig_guicursor = nil
     end
+    -- ヘルプも開いていれば閉じてバッファを破棄する
+    -- (この後ピッカー自体を閉じるのでフォーカス移動は不要)
+    self:_close_help(false)
     if self.winid and vim.api.nvim_win_is_valid(self.winid) then
         vim.api.nvim_win_close(self.winid, true)
     end
     self.bufnr = nil
     self.winid = nil
+end
+
+-- ヘルプウィンドウを閉じてバッファを破棄する
+-- @param restore_focus boolean?: 実際に閉じたときピッカーへフォーカスを戻すか
+function Picker:_close_help(restore_focus)
+    local closed = false
+    if self.help_winid and vim.api.nvim_win_is_valid(self.help_winid) then
+        vim.api.nvim_win_close(self.help_winid, true)
+        closed = true
+    end
+    if self.help_bufnr and vim.api.nvim_buf_is_valid(self.help_bufnr) then
+        vim.api.nvim_buf_delete(self.help_bufnr, { force = true })
+    end
+    self.help_winid = nil
+    self.help_bufnr = nil
+    self:_store_help_state()
+    -- 実際に閉じた場合のみピッカーへフォーカスを戻す
+    if restore_focus and closed and self.winid and vim.api.nvim_win_is_valid(self.winid) then
+        vim.fn.win_gotoid(self.winid)
+    end
 end
 
 -- バッファとウィンドウが共に有効か
@@ -336,9 +379,105 @@ function Picker:_setup_keymaps()
         noremap = true,
         callback = function() self:_on_delete() end,
     })
+    vim.api.nvim_buf_set_keymap(buf, "n", cfg.keymaps.help, "", {
+        noremap = true,
+        callback = function() self:_on_help() end,
+    })
     for _, lhs in ipairs(cfg.keymaps.close) do
         vim.api.nvim_buf_set_keymap(buf, 'n', lhs, '', {
             callback = function() self:close() end,
+        })
+    end
+end
+
+-- キーマップヘルプの表示行を生成する
+function Picker:_help_lines()
+    local keymaps = config.get().keymaps
+    -- close はテーブルなので 1 行に連結する
+    local close_keys = type(keymaps.close) == 'table'
+        and table.concat(keymaps.close, ' / ')
+        or tostring(keymaps.close)
+    local entries = {
+        { key = keymaps.select, desc = '選択バッファに切り替え' },
+        { key = keymaps.split, desc = '水平分割で開く' },
+        { key = keymaps.vsplit, desc = '垂直分割で開く' },
+        { key = keymaps.tab, desc = '新しいタブで開く' },
+        { key = keymaps.delete, desc = 'バッファを削除' },
+        { key = keymaps.help, desc = 'キーマップヘルプを表示' },
+        { key = close_keys, desc = 'ピッカーを閉じる' },
+    }
+    -- キー列の表示幅を揃える
+    local key_width = 0
+    for _, entry in ipairs(entries) do
+        key_width = math.max(key_width, vim.fn.strdisplaywidth(entry.key))
+    end
+    local lines = {}
+    for _, entry in ipairs(entries) do
+        local pad = string.rep(' ', key_width - vim.fn.strdisplaywidth(entry.key) + 2)
+        table.insert(lines, entry.key .. pad .. entry.desc)
+    end
+    return lines
+end
+
+-- g?: キーマップヘルプをトグル表示する
+function Picker:_on_help()
+    -- 外部操作などで無効になったヘルプ状態を掃除する
+    if self.help_winid and not vim.api.nvim_win_is_valid(self.help_winid) then
+        self.help_winid = nil
+        self.help_bufnr = nil
+        self:_store_help_state()
+    end
+    -- 既に開いていれば閉じて終わる (トグル)
+    if self.help_winid then
+        self:_close_help(true)
+        return
+    end
+
+    local cfg = config.get()
+    local lines = self:_help_lines()
+    local max_width = 0
+    for _, line in ipairs(lines) do
+        max_width = math.max(max_width, vim.fn.strdisplaywidth(line))
+    end
+    local width = max_width + 2
+    local height = #lines
+
+    local bufnr = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
+    vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
+    vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
+    -- 外部操作でヘルプウィンドウが閉じられたらバッファも破棄させる
+    vim.api.nvim_set_option_value('bufhidden', 'wipe', { buf = bufnr })
+
+    -- 画面中央付近に配置する
+    local row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1)
+    local col = math.max(0, math.floor((vim.o.columns - width) / 2))
+    local winid = vim.api.nvim_open_win(bufnr, true, {
+        width = width,
+        height = height,
+        col = col,
+        row = row,
+        focusable = true,
+        border = cfg.window.border,
+        style = cfg.window.style,
+        relative = 'editor',
+        anchor = 'NW',
+    })
+
+    self.help_winid = winid
+    self.help_bufnr = bufnr
+    self:_store_help_state()
+
+    -- q / <Esc> / help キーでヘルプを閉じる
+    local close_lhs = { 'q', '<Esc>' }
+    for _, lhs in ipairs(cfg.keymaps.close) do
+        table.insert(close_lhs, lhs)
+    end
+    table.insert(close_lhs, cfg.keymaps.help)
+    for _, lhs in ipairs(close_lhs) do
+        vim.api.nvim_buf_set_keymap(bufnr, 'n', lhs, '', {
+            noremap = true,
+            callback = function() self:_close_help(true) end,
         })
     end
 end
