@@ -59,7 +59,7 @@ vim.pack.add (Neovim built-in): >
 An explicit setup call is required: >
 
     require('bufctl').setup({
-      notifications = true, -- Set to false to suppress INFO notifications only (WARN/ERROR are always shown).
+      notifications = true, -- Set to false to suppress INFO and lower notifications (WARN/ERROR are always shown).
       icons = {
         dir      = "󰉋",
         term     = "",
@@ -100,9 +100,9 @@ An explicit setup call is required: >
 All fields shown above are the defaults; omit any key to keep the default.
 
 `notifications` controls `vim.notify` messages from the picker; setting
-`notifications = false` suppresses INFO notifications only, while WARN and
-ERROR notifications are always shown regardless of this setting. The default
-is `true`.
+`notifications = false` suppresses INFO and lower notifications, while WARN and
+ERROR notifications are always shown regardless of this setting. The default is
+`true`.
 
 Calling `setup()` again rebuilds the configuration from the defaults merged
 with the options of that call, so overrides from a previous `setup()` are

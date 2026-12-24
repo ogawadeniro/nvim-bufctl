@@ -428,7 +428,7 @@ end
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
 function Picker:_notify(msg, level)
     -- 設定は毎回参照して setup() の変更を即時反映する
-    -- notifications=false では INFO 未満の通知のみ抑止し、WARN 以上は常に通知する
+    -- notifications=false では WARN 未満（TRACE/DEBUG/INFO）の通知を抑止し、WARN 以上は常に通知する
     local cfg = config.get()
     local lvl = level or vim.log.levels.INFO
     if not cfg.notifications and lvl < vim.log.levels.WARN then
