@@ -358,9 +358,10 @@ function Picker.new()
     -- プレビュー状態もグローバルから引き継ぎ、無効なら掃除する
     self.preview_winid = vim.g.bufctl_preview_winid
     self.preview_bufnr = vim.g.bufctl_preview_bufnr
-    -- プレビューに描画中の対象バッファと changedtick (再描画の省略・ビュー保持判定用)
-    self.preview_target_bufnr = nil
-    self.preview_target_tick = nil
+    -- プレビューに描画中の対象バッファと changedtick もグローバルから引き継ぐ
+    -- (再表示時に同じ対象なら全行再読み込みとビューリセットを防ぐ)
+    self.preview_target_bufnr = vim.g.bufctl_preview_target_bufnr
+    self.preview_target_tick = vim.g.bufctl_preview_target_tick
     local picker_win_ok = self.winid ~= nil and vim.api.nvim_win_is_valid(self.winid)
     local preview_win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
     local preview_buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
@@ -419,6 +420,9 @@ end
 function Picker:_store_preview_state()
     vim.g.bufctl_preview_winid = self.preview_winid
     vim.g.bufctl_preview_bufnr = self.preview_bufnr
+    -- 対象バッファと changedtick も再表示時の再描画省略・ビュー保持判定用に保存する
+    vim.g.bufctl_preview_target_bufnr = self.preview_target_bufnr
+    vim.g.bufctl_preview_target_tick = self.preview_target_tick
 end
 
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
@@ -1124,6 +1128,8 @@ function Picker:_render_preview(item)
         -- 次回の再描画判定用に描画した対象バッファと changedtick を保持する
         self.preview_target_bufnr = item.bufnr
         self.preview_target_tick = tick
+        -- 別インスタンスで再表示しても再描画を省略できるようグローバルにも保存する
+        self:_store_preview_state()
     end
 
     -- 対象バッファの filetype をプレビューに反映する (任意・失敗しても続行)
@@ -1211,6 +1217,9 @@ function Picker:_on_preview()
     })
     self.preview_winid = winid
     self.preview_bufnr = bufnr
+    -- 新規作成したプレビューは前の対象バッファの状態を引き継がない
+    self.preview_target_bufnr = nil
+    self.preview_target_tick = nil
     self:_store_preview_state()
     -- filetype の反映とキーマップ設定も含めて描画する
     self:_render_preview(item)
