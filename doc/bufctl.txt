@@ -18,7 +18,7 @@ CONTENTS                                                *bufctl-contents*
 
 BufCtl lists open buffers in a floating window and lets you switch,
 split, open in a new tab, delete the selected buffer, and preview the
-selected buffer with focusable preview window.
+selected buffer with a focusable preview window.
 
 By default the picker is opened with `<leader>b` (see |bufctl-keymaps|).
 
