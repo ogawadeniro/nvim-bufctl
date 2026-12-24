@@ -1,6 +1,17 @@
 -- BufCtl テストランナー
--- 使い方: nvim --headless -l tests/run.lua
+-- 使い方: nvim --headless --clean -l tests/run.lua
 -- 終了コード: 0=成功, 1=失敗
+
+-- スクリプトの位置からリポジトリルートを求める（どのディレクトリから実行しても動くように）
+local source = debug.getinfo(1, "S").source
+-- debug.getinfo の source は "@パス" 形式なので、@ が付いている場合のみ削る
+local script_path = source:sub(1, 1) == "@" and source:sub(2) or source
+local repo_root = vim.fn.fnamemodify(script_path, ":p:h:h")
+-- --clean では runtimepath にリポジトリが入らないため明示的に追加する
+vim.opt.runtimepath:prepend(repo_root)
+-- 自リポジトリの plugin/bufctl.lua のみをロードする（他プラグインには影響させない）
+-- 読み込み失敗をテスト結果として報告するため pcall で捕捉する
+local plugin_ok, plugin_err = pcall(dofile, repo_root .. "/plugin/bufctl.lua")
 
 local failed = 0
 local passed = 0
@@ -43,6 +54,13 @@ local function suite(name, fn)
     io.stderr:write(string.format("  ✗ SUITE ERROR: %s\n", err))
   end
 end
+
+----------------------------------------------------------------------
+-- プラグインスクリプトのロード
+----------------------------------------------------------------------
+suite("plugin/bufctl.lua", function()
+  assert_true(plugin_ok, "plugin/bufctl.lua をエラーなくロードできる" .. (plugin_ok and "" or (": " .. vim.inspect(plugin_err))))
+end)
 
 ----------------------------------------------------------------------
 -- モジュール読み込み
@@ -153,6 +171,9 @@ end)
 -- :BufCtl コマンドと <leader>b キーマップ
 ----------------------------------------------------------------------
 suite("コマンド・キーマップ", function()
+  -- <leader>b キーマップは setup() で登録されるため事前に呼ぶ
+  require("bufctl").setup()
+
   local commands = vim.api.nvim_get_commands({})
   assert_eq(type(commands.BufCtl), "table", ":BufCtl コマンドが登録されている")
 
@@ -168,5 +189,7 @@ if failed > 0 then
   io.stderr:write(string.format("!!! %d 個のテストが失敗しました !!!\n", failed))
 end
 
-vim.cmd("qa!")
+-- qa! を先に実行すると os.exit に到達せず終了コードが 0 になるため、os.exit のみで終了する
+io.stdout:flush()
+io.stderr:flush()
 os.exit(failed > 0 and 1 or 0)
