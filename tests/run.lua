@@ -3356,6 +3356,178 @@ suite("picker.lua (右隅配置のプレビュー)", function()
 end)
 
 ----------------------------------------------------------------------
+-- Picker の editor 以外の relative でのプレビュー
+----------------------------------------------------------------------
+suite("picker.lua (relative=win のプレビュー)", function()
+  local Picker = require("bufctl.picker")
+  local config = require("bufctl.config")
+
+  local orig_bufnr = vim.g.bufctl_bufnr
+  local orig_winid = vim.g.bufctl_winid
+  local orig_help_winid = vim.g.bufctl_help_winid
+  local orig_help_bufnr = vim.g.bufctl_help_bufnr
+  local orig_preview_winid = vim.g.bufctl_preview_winid
+  local orig_preview_bufnr = vim.g.bufctl_preview_bufnr
+  local orig_guicursor_saved = vim.g.bufctl_orig_guicursor
+  local orig_guicursor = vim.o.guicursor
+  local orig_columns = vim.o.columns
+  local orig_lines = vim.o.lines
+  local orig_showtabline = vim.o.showtabline
+  local orig_laststatus = vim.o.laststatus
+  local orig_win = vim.api.nvim_get_current_win()
+  local orig_wins = {}
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    orig_wins[w] = true
+  end
+  local orig_bufs = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    orig_bufs[b] = true
+  end
+
+  -- 実際のボーダー設定から上下左右の厚み (0 or 1) を求める
+  local function border_thickness(border)
+    local t = { top = 0, right = 0, bottom = 0, left = 0 }
+    if type(border) ~= "table" then
+      if border == nil or border == "none" or border == "" then
+        return t
+      elseif border == "shadow" then
+        t.right, t.bottom = 1, 1
+        return t
+      end
+      return { top = 1, right = 1, bottom = 1, left = 1 }
+    end
+    local function visible(side)
+      if type(side) == "table" then
+        side = side[1]
+      end
+      return type(side) == "string" and side ~= ""
+    end
+    t.top = visible(border[2]) and 1 or 0
+    t.right = visible(border[4]) and 1 or 0
+    t.bottom = visible(border[6]) and 1 or 0
+    t.left = visible(border[8]) and 1 or 0
+    return t
+  end
+
+  -- 実際のウィンドウ外枠を nvim_win_get_position (絶対座標) とボーダーから求める
+  local function window_outer_box(winid)
+    local wcfg = vim.api.nvim_win_get_config(winid)
+    local pos = vim.api.nvim_win_get_position(winid)
+    local t = border_thickness(wcfg.border)
+    return {
+      left = pos[2],
+      right = pos[2] + wcfg.width + t.left + t.right,
+      top = pos[1],
+      bottom = pos[1] + wcfg.height + t.top + t.bottom,
+      width = wcfg.width,
+      height = wcfg.height,
+    }
+  end
+
+  local function run_tests()
+    config.setup({ window = { relative = "win", position = "top-left", border = "rounded" } })
+    vim.g.bufctl_bufnr = nil
+    vim.g.bufctl_winid = nil
+    vim.g.bufctl_help_winid = nil
+    vim.g.bufctl_help_bufnr = nil
+    vim.g.bufctl_preview_winid = nil
+    vim.g.bufctl_preview_bufnr = nil
+    vim.g.bufctl_orig_guicursor = nil
+    vim.o.columns = 80
+    vim.o.lines = 24
+    vim.o.showtabline = 0
+    vim.o.laststatus = 0
+
+    -- 親ウィンドウを画面左端以外へ置くため左右分割して右側へフォーカスする
+    vim.cmd("vsplit")
+    vim.cmd("wincmd l")
+    local parent_win = vim.api.nvim_get_current_win()
+    local parent_pos = vim.api.nvim_win_get_position(parent_win)
+    assert_true(parent_pos[2] > 0, "相対指定テストの親ウィンドウが画面左端以外にある")
+
+    local target_buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_name(target_buf, "relative_win_preview_target.lua")
+    vim.api.nvim_buf_set_lines(target_buf, 0, -1, false, { "relative_1", "relative_2" })
+    vim.api.nvim_set_option_value("buflisted", true, { buf = target_buf })
+
+    local picker = Picker.new()
+    picker:open()
+    local picker_winid = picker.winid
+    assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
+      "relative=win のピッカーが開く")
+    local pcfg = vim.api.nvim_win_get_config(picker_winid)
+    assert_eq(pcfg.relative, "win", "ピッカーが relative=win で開く")
+    local target_row
+    for i, item in ipairs(picker.items) do
+      if item.bufnr == target_buf then
+        target_row = i
+      end
+    end
+    assert_true(target_row ~= nil, "relative=win の対象バッファが一覧に含まれる")
+    vim.api.nvim_win_set_cursor(picker_winid, { target_row, 0 })
+    picker:_on_preview()
+    local preview_winid = picker.preview_winid
+    assert_true(preview_winid ~= nil and vim.api.nvim_win_is_valid(preview_winid),
+      "relative=win でもプレビューが開く")
+
+    local pbox = window_outer_box(picker_winid)
+    assert_true(pbox.left > 0,
+      "relative=win のピッカーは nvim_win_get_position の絶対座標で左端以外に位置する")
+    assert_true(pbox.left ~= pcfg.col,
+      "relative=win では col が画面の絶対座標と一致しない")
+    local vbox = window_outer_box(preview_winid)
+    assert_eq(vbox.right, pbox.left,
+      "relative=win のプレビュー外枠がピッカー外枠に隙間なく隣接する")
+    assert_true(vbox.right <= pbox.left,
+      "relative=win のプレビュー外枠がピッカー外枠と重ならない")
+    assert_eq(vbox.left, 0,
+      "relative=win のプレビューが画面左端まで残り幅いっぱいに広がる")
+    assert_true(vbox.left >= 0 and vbox.right <= vim.o.columns,
+      "relative=win のプレビュー外枠が画面内に収まる")
+    assert_eq(vbox.top, 0, "relative=win のプレビュー外枠の上端が 0 になる")
+    assert_eq(vbox.bottom, vim.o.lines - vim.o.cmdheight,
+      "relative=win のプレビュー外枠の下端がコマンドライン直前になる")
+
+    picker:close()
+    assert_true(not vim.api.nvim_win_is_valid(preview_winid),
+      "relative=win のピッカーを閉じるとプレビューも閉じる")
+  end
+
+  local ok, err = pcall(run_tests)
+
+  -- 後始末: ウィンドウを閉じてからバッファを削除し、設定・グローバルを戻す
+  for _, w in ipairs(vim.api.nvim_list_wins()) do
+    if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
+      pcall(vim.api.nvim_win_close, w, true)
+    end
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not orig_bufs[b] and vim.api.nvim_buf_is_valid(b) then
+      pcall(vim.api.nvim_buf_delete, b, { force = true })
+    end
+  end
+  vim.o.columns = orig_columns
+  vim.o.lines = orig_lines
+  vim.o.showtabline = orig_showtabline
+  vim.o.laststatus = orig_laststatus
+  config.setup({})
+  vim.g.bufctl_bufnr = orig_bufnr
+  vim.g.bufctl_winid = orig_winid
+  vim.g.bufctl_help_winid = orig_help_winid
+  vim.g.bufctl_help_bufnr = orig_help_bufnr
+  vim.g.bufctl_preview_winid = orig_preview_winid
+  vim.g.bufctl_preview_bufnr = orig_preview_bufnr
+  vim.g.bufctl_orig_guicursor = orig_guicursor_saved
+  vim.opt.guicursor = orig_guicursor
+  if vim.api.nvim_win_is_valid(orig_win) then
+    vim.fn.win_gotoid(orig_win)
+  end
+  if not ok then
+    error(err, 0)
+  end
+end)
+
+----------------------------------------------------------------------
 -- Picker のプレビュー外部クローズと孤立プレビュー掃除
 ----------------------------------------------------------------------
 suite("picker.lua (プレビュー外部クローズ)", function()
