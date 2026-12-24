@@ -3,10 +3,18 @@
 
 local config = require('bufctl.config')
 
--- nvim-web-devicons は任意依存なので、モジュール読み込み時に一度だけ試みる
-local ok_devicons, devicons = pcall(require, "nvim-web-devicons")
-if not ok_devicons then
-    devicons = nil
+-- nvim-web-devicons は任意依存かつ遅延ロードされうるため、
+-- 未取得の間は collect ごとに読み込みを再試行し、取得後はキャッシュを再利用する
+local devicons = nil
+
+local function get_devicons()
+    if not devicons then
+        local ok, mod = pcall(require, "nvim-web-devicons")
+        if ok then
+            devicons = mod
+        end
+    end
+    return devicons
 end
 
 local M = {}
@@ -19,6 +27,8 @@ function M.collect(pre_winid)
     local items = {}
     local longest = 0
     local ico = config.get().icons
+    -- devicons は collect ごとに1回だけ取得を試みる (未ロードなら再試行される)
+    local dev = get_devicons()
 
     for _, info in ipairs(buf_infos) do
         local raw_name = vim.fs.basename(info.name)
@@ -37,9 +47,9 @@ function M.collect(pre_winid)
         elseif raw_name == "No Name" then
             icon = ico.dir
         else
-            if devicons then
+            if dev then
                 local ext = vim.fn.fnamemodify(raw_name, ":e")
-                icon, icon_hl = devicons.get_icon(raw_name, ext)
+                icon, icon_hl = dev.get_icon(raw_name, ext)
             end
             icon = icon or ico.file
         end
