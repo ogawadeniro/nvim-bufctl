@@ -54,11 +54,11 @@ local function truncate_to_width(text, max_width)
 end
 
 -- プレビューに表示する行を取得する
+-- スクロール可能にするため対象バッファの全行を読み込む
 -- 対象バッファが空・未ロード・読み込み不可でもプレースホルダを返して落ちないようにする
 -- @param bufnr number: 対象バッファ
--- @param max_lines number: 取得する最大行数
 -- @return string[]: プレビュー表示行
-local function preview_lines(bufnr, max_lines)
+local function preview_lines(bufnr)
     if not (bufnr and vim.api.nvim_buf_is_valid(bufnr)) then
         return { "(buffer not loaded)" }
     end
@@ -66,7 +66,7 @@ local function preview_lines(bufnr, max_lines)
         return { "(buffer not loaded)" }
     end
     -- 端末バッファなど特殊なバッファでもエラーにならないよう protected call で読む
-    local ok, lines = pcall(vim.api.nvim_buf_get_lines, bufnr, 0, max_lines, false)
+    local ok, lines = pcall(vim.api.nvim_buf_get_lines, bufnr, 0, -1, false)
     if not ok or type(lines) ~= 'table' then
         return { "(buffer not loaded)" }
     end
@@ -358,6 +358,10 @@ function Picker.new()
     -- プレビュー状態もグローバルから引き継ぎ、無効なら掃除する
     self.preview_winid = vim.g.bufctl_preview_winid
     self.preview_bufnr = vim.g.bufctl_preview_bufnr
+    -- プレビューに描画中の対象バッファと changedtick もグローバルから引き継ぐ
+    -- (再表示時に同じ対象なら全行再読み込みとビューリセットを防ぐ)
+    self.preview_target_bufnr = vim.g.bufctl_preview_target_bufnr
+    self.preview_target_tick = vim.g.bufctl_preview_target_tick
     local picker_win_ok = self.winid ~= nil and vim.api.nvim_win_is_valid(self.winid)
     local preview_win_ok = self.preview_winid ~= nil and vim.api.nvim_win_is_valid(self.preview_winid)
     local preview_buf_ok = self.preview_bufnr ~= nil and vim.api.nvim_buf_is_valid(self.preview_bufnr)
@@ -416,6 +420,9 @@ end
 function Picker:_store_preview_state()
     vim.g.bufctl_preview_winid = self.preview_winid
     vim.g.bufctl_preview_bufnr = self.preview_bufnr
+    -- 対象バッファと changedtick も再表示時の再描画省略・ビュー保持判定用に保存する
+    vim.g.bufctl_preview_target_bufnr = self.preview_target_bufnr
+    vim.g.bufctl_preview_target_tick = self.preview_target_tick
 end
 
 -- BufCtl タイトル付きの通知を出す共通ヘルパー
@@ -611,6 +618,9 @@ function Picker:_close_preview()
     end
     self.preview_winid = nil
     self.preview_bufnr = nil
+    -- 対象バッファの保持状態もクリアして開き直し時に先頭から表示する
+    self.preview_target_bufnr = nil
+    self.preview_target_tick = nil
     self:_store_preview_state()
     -- プレビューがカレントだった場合のみピッカーへフォーカスを戻す
     if closed and was_current and self.winid and vim.api.nvim_win_is_valid(self.winid) then
@@ -910,18 +920,23 @@ function Picker:_setup_keymaps()
     self:_setup_preview_keymaps()
 end
 
--- プレビュー内のキーマップ設定 (表示トグルとフォーカス切り替え)
-function Picker:_setup_preview_keymaps()
+-- プレビュー内のキーマップ設定 (表示トグル・フォーカス切り替え・プレビューを閉じる)
+-- @param force boolean?: true のとき同一設定でも再適用する (ftplugin による上書き対策)
+function Picker:_setup_preview_keymaps(force)
     local buf = self.preview_bufnr
     if not (buf and vim.api.nvim_buf_is_valid(buf)) then
         return
     end
     local cfg = config.get()
+    -- 登録するキーを設定順に並べる (close は複数キーなので末尾へ展開する)
     local registered = { cfg.keymaps.preview, cfg.keymaps.preview_focus }
+    for _, lhs in ipairs(cfg.keymaps.close) do
+        table.insert(registered, lhs)
+    end
     -- 前回プラグインが登録したキーだけを削除し、ftplugin などのバッファローカルマップは残す
     local old_ok, old_lhs_list = pcall(vim.api.nvim_buf_get_var, buf, 'bufctl_preview_keymaps')
-    -- 保存済み lhs が新設定と同じなら削除・再登録をスキップする
-    if old_ok and type(old_lhs_list) == 'table' and #old_lhs_list == #registered then
+    -- 保存済み lhs が新設定と同じなら削除・再登録をスキップする (force 指定時は除く)
+    if not force and old_ok and type(old_lhs_list) == 'table' and #old_lhs_list == #registered then
         local same = true
         for i, lhs in ipairs(registered) do
             if old_lhs_list[i] ~= lhs then
@@ -946,6 +961,13 @@ function Picker:_setup_preview_keymaps()
         noremap = true,
         callback = function() self:_on_preview_focus() end,
     })
+    -- 閉じるキーはプレビューだけを閉じてピッカーへフォーカスを戻す
+    for _, lhs in ipairs(cfg.keymaps.close) do
+        vim.api.nvim_buf_set_keymap(buf, 'n', lhs, '', {
+            noremap = true,
+            callback = function() self:_close_preview() end,
+        })
+    end
     -- 次回の再設定で削除できるよう、今回登録した lhs をバッファ側に保存する
     vim.api.nvim_buf_set_var(buf, 'bufctl_preview_keymaps', registered)
 end
@@ -1055,20 +1077,60 @@ function Picker:_render_preview(item)
     if not (self.preview_winid and self.preview_bufnr) then
         return
     end
-    -- 画面いっぱいの高さを先に求め、その分だけ内容を取得する
+    -- 画面いっぱいの高さを先に求める (内容は画面に収まらなくても全行読み込む)
     local geo = preview_geometry(self.winid)
     if not geo then
         -- 画面が狭く収まらない場合は既存のプレビューを閉じて整合を保つ
         self:_close_preview()
         return
     end
-    local lines = preview_lines(item.bufnr, geo.height)
+    -- 対象バッファと changedtick を比較し、同じ内容なら行の再読み込み・再書き込みを省く
+    local same_target = self.preview_target_bufnr == item.bufnr
+    local tick_ok, tick = pcall(vim.api.nvim_buf_get_changedtick, item.bufnr)
+    if not tick_ok or type(tick) ~= 'number' then
+        tick = nil
+    end
+    local content_changed = not same_target
+        or tick == nil
+        or self.preview_target_tick ~= tick
 
-    vim.api.nvim_set_option_value('modifiable', true, { buf = self.preview_bufnr })
-    vim.api.nvim_set_option_value('readonly', false, { buf = self.preview_bufnr })
-    vim.api.nvim_buf_set_lines(self.preview_bufnr, 0, -1, false, lines)
-    vim.api.nvim_set_option_value('modifiable', false, { buf = self.preview_bufnr })
-    vim.api.nvim_set_option_value('readonly', true, { buf = self.preview_bufnr })
+    if content_changed then
+        -- 同じ対象バッファの再描画のときだけ現在のビューを控え、対象変更時は先頭へ戻す
+        local prev_view = nil
+        if same_target and self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid) then
+            local ok_view, view = pcall(vim.api.nvim_win_call, self.preview_winid, vim.fn.winsaveview)
+            if ok_view and type(view) == 'table' then
+                prev_view = view
+            end
+        end
+        local lines = preview_lines(item.bufnr)
+
+        vim.api.nvim_set_option_value('modifiable', true, { buf = self.preview_bufnr })
+        vim.api.nvim_set_option_value('readonly', false, { buf = self.preview_bufnr })
+        vim.api.nvim_buf_set_lines(self.preview_bufnr, 0, -1, false, lines)
+        vim.api.nvim_set_option_value('modifiable', false, { buf = self.preview_bufnr })
+        vim.api.nvim_set_option_value('readonly', true, { buf = self.preview_bufnr })
+
+        -- 新しい行数に収まる範囲で元のカーソル・スクロール位置を復元する
+        if prev_view and self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid) then
+            local max_row = math.max(1, #lines)
+            prev_view.lnum = math.max(1, math.min(max_row, prev_view.lnum or 1))
+            prev_view.topline = math.max(1, math.min(max_row, prev_view.topline or 1))
+            pcall(vim.api.nvim_win_call, self.preview_winid, function()
+                vim.fn.winrestview(prev_view)
+            end)
+        elseif self.preview_winid and vim.api.nvim_win_is_valid(self.preview_winid) then
+            -- 対象バッファが変わった場合はカーソル・スクロールを先頭へリセットする
+            pcall(vim.api.nvim_win_call, self.preview_winid, function()
+                vim.fn.winrestview({ lnum = 1, col = 0, topline = 1, topfill = 0, leftcol = 0, skipcol = 0 })
+            end)
+        end
+        -- 次回の再描画判定用に描画した対象バッファと changedtick を保持する
+        self.preview_target_bufnr = item.bufnr
+        self.preview_target_tick = tick
+        -- 別インスタンスで再表示しても再描画を省略できるようグローバルにも保存する
+        self:_store_preview_state()
+    end
 
     -- 対象バッファの filetype をプレビューに反映する (任意・失敗しても続行)
     local ft_ok, ft = pcall(vim.api.nvim_get_option_value, 'filetype', { buf = item.bufnr })
@@ -1089,8 +1151,8 @@ function Picker:_render_preview(item)
         title = PREVIEW_TITLE,
         title_pos = 'left',
     })
-    -- 再表示やキー変更時にもプレビュー側のフォーカスキーを最新にする
-    self:_setup_preview_keymaps()
+    -- filetype 設定で ftplugin が同じキーを上書きすることがあるため、強制的に再適用する
+    self:_setup_preview_keymaps(true)
 end
 
 -- プレビューが開いていれば選択行のバッファへ追従させ、対象が無ければ閉じる
@@ -1133,15 +1195,10 @@ function Picker:_on_preview()
     if not geo then
         return
     end
-    local lines = preview_lines(item.bufnr, geo.height)
-
-    -- プレビュー用のスクラッチバッファを作成する
+    -- プレビュー用の空スクラッチバッファを作成する (内容と全行読み込みは _render_preview で行う)
     local bufnr = vim.api.nvim_create_buf(false, true)
     -- 外部操作でウィンドウが閉じられたらバッファも破棄させる
     vim.api.nvim_set_option_value('bufhidden', 'wipe', { buf = bufnr })
-    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
-    vim.api.nvim_set_option_value('modifiable', false, { buf = bufnr })
-    vim.api.nvim_set_option_value('readonly', true, { buf = bufnr })
 
     local cfg = config.get()
     -- focusable=true でフォーカス移動を許可する (enter=false なので開いた直後はピッカーのまま)
@@ -1160,6 +1217,9 @@ function Picker:_on_preview()
     })
     self.preview_winid = winid
     self.preview_bufnr = bufnr
+    -- 新規作成したプレビューは前の対象バッファの状態を引き継がない
+    self.preview_target_bufnr = nil
+    self.preview_target_tick = nil
     self:_store_preview_state()
     -- filetype の反映とキーマップ設定も含めて描画する
     self:_render_preview(item)
