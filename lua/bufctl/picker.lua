@@ -159,7 +159,9 @@ local function preview_geometry(picker_winid)
     if pcfg.anchor == 'NE' or pcfg.anchor == 'SE' then
         picker_left = picker_left - picker_width
     end
-    picker_left = math.max(0, math.min(columns, picker_left))
+    -- ピッカー幅が画面幅を超える場合も含め、Neovim の実際の配置と同じく
+    -- 画面内に収まる左端へクランプする (右隅配置で端末を縮小した場合に備える)
+    picker_left = math.max(0, math.min(columns - picker_width, picker_left))
     -- ピッカーの左右に残っている外枠幅 (はみ出し分は 0 として扱う)
     local left_outer = math.max(0, picker_left)
     local right_outer = math.max(0, columns - (picker_left + picker_width))
