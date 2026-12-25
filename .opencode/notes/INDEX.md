@@ -1,9 +1,5 @@
 # context-notes INDEX
 
-## 進行中の作業（handoff）
-
-なし
-
 ## 仕様（spec）
 
 | 機能 | トピック | パス | 一言 |
