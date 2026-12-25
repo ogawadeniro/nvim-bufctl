@@ -19,7 +19,7 @@ commit: f258507
 - `lua/bufctl/health.lua` — `:checkhealth bufctl` のチェック。詳細は `spec/bufctl/health.md`。
 - `doc/bufctl.txt` / `README.md` — 英語のユーザー向けドキュメント。詳細は `spec/bufctl/docs.md`。
 - `tests/run.lua` / `Makefile` / `.github/workflows/test.yml` — テストと CI。詳細は `spec/bufctl/tests-ci.md`（バージョン互換の詳細は `spec/neovim-compat/picker-and-tests.md`）。
-- `AGENTS.md` — このリポジトリでの開発ルール（コードコメントは日本語、ユーザー向け文言は英語、など）。
+- `AGENTS.md` — `.opencode/notes/INDEX.md` 以下のコンテキストノートへの参照入口。
 
 ### 公開 API（`lua/bufctl/init.lua`）
 
