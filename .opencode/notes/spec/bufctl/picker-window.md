@@ -2,7 +2,7 @@
 topic: picker-window
 kind: spec
 updated: 2026-12-25
-commit: f258507
+commit: 76d4db8
 ---
 
 # picker-window
@@ -61,7 +61,7 @@ commit: f258507
   - 左端は `0` 〜 `columns - picker_width` へクランプする。
   - 返り値: `{ columns, picker_left, picker_right, left_outer, right_outer, picker_top, picker_bottom, anchor }`。`left_outer = max(0, picker_left)`、`right_outer = max(0, columns - picker_right)`。
 - `preview_geometry(picker_winid)` / `help_geometry(picker_winid, width, height)` は `spec/bufctl/preview.md` / `spec/bufctl/help.md` を参照。
-- テスト用に `Picker._preview_geometry` / `Picker._help_geometry` として上記関数を公開している。
+- テスト用に `Picker._config_number` / `Picker._preview_geometry` / `Picker._help_geometry` として上記関数を公開している。
 
 ### 開閉とウィンドウ生成・再利用（`Picker:open()` / `close()` / `_ensure_window()`）
 

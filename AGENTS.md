@@ -16,7 +16,7 @@ Key notes:
 - `.opencode/notes/spec/bufctl/preview.md` — preview window
 - `.opencode/notes/spec/bufctl/help.md` — keymap help window
 - `.opencode/notes/spec/bufctl/health.md` — `:checkhealth bufctl`
-- `.opencode/notes/spec/bufctl/docs.md` — user-facing documentation and doc tests
+- `.opencode/notes/spec/bufctl/docs.md` — user-facing documentation, doc tests, and language conventions
 - `.opencode/notes/spec/bufctl/tests-ci.md` — test suite and CI
 - `.opencode/notes/spec/neovim-compat/picker-and-tests.md` — Neovim version compatibility
 

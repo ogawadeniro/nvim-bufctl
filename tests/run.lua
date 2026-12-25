@@ -2049,6 +2049,15 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   vim.g.bufctl_winid = nil
   vim.g.bufctl_pre_winid = nil
 
+  -- Neovim 0.9 系のテーブル形式の座標値も数値へ正規化される
+  assert_true(
+    Picker._config_number(42) == 42
+      and Picker._config_number({ [false] = 42, [true] = 7 }) == 42
+      and Picker._config_number({ [true] = 7 }) == 0
+      and Picker._config_number(nil) == 0,
+    "config_number が数値とテーブル座標を正規化する"
+  )
+
   -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
   for _, w in ipairs(vim.api.nvim_list_wins()) do
     if not orig_wins[w] and vim.api.nvim_win_is_valid(w) then
@@ -4926,7 +4935,8 @@ suite("picker.lua (プレビューの余白追従)", function()
         local reopened2 = Picker.new()
         reopened2:open()
         local none_cfg = win_config(preview_winid)
-        -- Neovim 0.10 以降は border='none' のとき border フィールドを返さない (nil) ため許容する
+        -- Neovim 0.9.5〜0.11.0 では border='none' でも border フィールドを省略して nil を返す場合があり、
+        -- 0.13.0 では "none" を返すため両方を許容する
         assert_true(none_cfg.border == nil or none_cfg.border == "none",
           "setup() 後の再表示でプレビューのボーダーが none に更新される")
         local after_none = window_outer_box(preview_winid)

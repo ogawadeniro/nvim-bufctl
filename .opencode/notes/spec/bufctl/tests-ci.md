@@ -2,7 +2,7 @@
 topic: tests-ci
 kind: spec
 updated: 2026-12-25
-commit: f258507
+commit: 76d4db8
 ---
 
 # tests-ci
@@ -64,4 +64,4 @@ commit: f258507
 
 ## 注釈（現在の仕様ではない情報）
 
-> [!NOTE] 経緯: テスト件数は Neovim 0.9.5 では実 `health.check()` の1件をスキップするため、0.10 以降より1件少なくなる（`spec/neovim-compat/picker-and-tests.md` の記録では 0.9.5 が 1824 passed、0.10.4・0.11.0・stable が 1825 passed）。
+> [!NOTE] 経緯: テスト件数は Neovim 0.9.5 では実 `health.check()` の1件をスキップするため、0.10 以降より1件少なくなる（`spec/neovim-compat/picker-and-tests.md` の記録では 0.9.5 が 1825 passed、0.10.4・0.11.0・stable が 1826 passed）。

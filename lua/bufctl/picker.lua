@@ -172,6 +172,9 @@ local function config_number(value)
     return value
 end
 
+-- テストから座標正規化を検証できるよう内部関数として公開する
+Picker._config_number = config_number
+
 -- ピッカーの外枠 (ボーダー含む) の位置と左右の残り幅を求める
 -- relative が 'editor' 以外でも絶対座標で計算する
 -- @param picker_winid number: ピッカーのウィンドウID
