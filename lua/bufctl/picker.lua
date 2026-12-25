@@ -158,6 +158,20 @@ local function border_thickness(border)
     }
 end
 
+-- nvim_win_get_config が返す座標値を数値へ正規化する
+-- Neovim 0.9 系の row/col は { [false] = 数値, [true] = 数値 } のテーブルで返るため
+-- @param value any: 座標値 (数値または anchor 別テーブル)
+-- @return number: 正規化した座標 (数値でなければ 0)
+local function config_number(value)
+    if type(value) == 'table' then
+        value = value[false]
+    end
+    if type(value) ~= 'number' then
+        return 0
+    end
+    return value
+end
+
 -- ピッカーの外枠 (ボーダー含む) の位置と左右の残り幅を求める
 -- relative が 'editor' 以外でも絶対座標で計算する
 -- @param picker_winid number: ピッカーのウィンドウID
@@ -175,11 +189,11 @@ local function picker_outer_frame(picker_winid)
     if pcfg.relative == 'editor' then
         -- nvim_win_get_position は anchor 補正前の古い値を返すことがあるため、
         -- anchor と col / row からピッカー外枠の位置を求める
-        picker_left = pcfg.col or 0
+        picker_left = config_number(pcfg.col)
         if anchor == 'NE' or anchor == 'SE' then
             picker_left = picker_left - picker_width
         end
-        local row = pcfg.row or 0
+        local row = config_number(pcfg.row)
         if anchor == 'SW' or anchor == 'SE' then
             picker_top = row - picker_height
         else
