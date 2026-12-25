@@ -55,6 +55,27 @@ local function suite(name, fn)
   end
 end
 
+-- nvim_win_get_config が返す座標値を数値へ正規化する
+-- Neovim 0.9 系の row/col は { [false] = 数値, [true] = 数値 } のテーブルで返るため
+local function config_number(value)
+  if type(value) == "table" then
+    value = value[false]
+  end
+  if type(value) ~= "number" then
+    return 0
+  end
+  return value
+end
+
+-- nvim_win_get_config を呼び、row/col を数値化した設定を返すヘルパー
+local function win_config(winid)
+  local cfg = vim.api.nvim_win_get_config(winid)
+  -- 座標を数値へ揃えてテスト側でそのまま比較・演算できるようにする
+  cfg.row = config_number(cfg.row)
+  cfg.col = config_number(cfg.col)
+  return cfg
+end
+
 ----------------------------------------------------------------------
 -- プラグインスクリプトのロード
 ----------------------------------------------------------------------
@@ -1507,7 +1528,7 @@ suite("picker.lua (最大幅と省略表示)", function()
     for _, line in ipairs(lines) do
       max_display = math.max(max_display, vim.fn.strdisplaywidth(line))
     end
-    local wcfg = vim.api.nvim_win_get_config(picker_winid)
+    local wcfg = win_config(picker_winid)
     assert_true(wcfg.width <= 20, "ウィンドウ幅が max_width 以下")
     assert_eq(wcfg.width, max_display, "ウィンドウ幅が描画後の最長行の表示幅と一致する")
 
@@ -1611,7 +1632,7 @@ suite("picker.lua (表示幅計測)", function()
         has_tab = true
       end
     end
-    local wcfg = vim.api.nvim_win_get_config(picker_winid)
+    local wcfg = win_config(picker_winid)
     assert_true(has_wide, "全角文字を含む行が描画される")
     assert_true(has_tab, "タブを含む行が描画される")
     assert_eq(wcfg.width, max_display, "全角文字・タブがあってもウィンドウ幅が描画幅と一致する")
@@ -1687,7 +1708,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     picker:open()
     local wcfg = nil
     if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
-      wcfg = vim.api.nvim_win_get_config(picker.winid)
+      wcfg = win_config(picker.winid)
     end
     local bufnr = picker.bufnr
     picker:close()
@@ -1999,14 +2020,14 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   assert_true(reuse_winid ~= nil and vim.api.nvim_win_is_valid(reuse_winid),
     "再表示テスト用ピッカーが開く")
   if reuse_winid and vim.api.nvim_win_is_valid(reuse_winid) then
-    assert_eq(vim.api.nvim_win_get_config(reuse_winid).row, vim.o.lines - vim.o.cmdheight,
+    assert_eq(win_config(reuse_winid).row, vim.o.lines - vim.o.cmdheight,
       "再表示前は画面端に配置される")
     -- フォーカスを移して非アクティブにする
     vim.fn.win_gotoid(orig_win)
     vim.o.laststatus = 2
     local reopen_sl = Picker.new()
     reopen_sl:open()
-    assert_eq(vim.api.nvim_win_get_config(reuse_winid).row, vim.o.lines - vim.o.cmdheight - 1,
+    assert_eq(win_config(reuse_winid).row, vim.o.lines - vim.o.cmdheight - 1,
       "再表示時にステータスライン分の row へ更新される")
     assert_eq(vim.api.nvim_get_current_win(), reuse_winid,
       "再表示時に既存のピッカーへフォーカスが移る")
@@ -2016,7 +2037,7 @@ suite("picker.lua (ウィンドウ位置設定)", function()
     config.setup({ window = { position = "top-left" } })
     local reopen_tl = Picker.new()
     reopen_tl:open()
-    local reused_cfg = vim.api.nvim_win_get_config(reuse_winid)
+    local reused_cfg = win_config(reuse_winid)
     assert_eq(reused_cfg.row, 1, "再表示時にタブライン分の row へ更新される")
     assert_eq(reused_cfg.anchor, "NW", "再表示時に position 由来の anchor へ更新される")
     reopen_tl:close()
@@ -2027,6 +2048,15 @@ suite("picker.lua (ウィンドウ位置設定)", function()
   vim.g.bufctl_bufnr = nil
   vim.g.bufctl_winid = nil
   vim.g.bufctl_pre_winid = nil
+
+  -- Neovim 0.9 系のテーブル形式の座標値も数値へ正規化される
+  assert_true(
+    Picker._config_number(42) == 42
+      and Picker._config_number({ [false] = 42, [true] = 7 }) == 42
+      and Picker._config_number({ [true] = 7 }) == 0
+      and Picker._config_number(nil) == 0,
+    "config_number が数値とテーブル座標を正規化する"
+  )
 
   -- 後始末: 残ったウィンドウ・設定・グローバルを元に戻す
   for _, w in ipairs(vim.api.nvim_list_wins()) do
@@ -2092,7 +2122,7 @@ suite("picker.lua (削除後の幅再計算)", function()
   end
 
   if picker.winid and vim.api.nvim_win_is_valid(picker.winid) then
-    local before_width = vim.api.nvim_win_get_config(picker.winid).width
+    local before_width = win_config(picker.winid).width
     assert_eq(before_width, max_line_width(), "オープン時の幅が描画後の最長行の表示幅と一致する")
 
     -- 最長行のバッファを選択して削除する
@@ -2107,7 +2137,7 @@ suite("picker.lua (削除後の幅再計算)", function()
     if long_row then
       vim.api.nvim_win_set_cursor(picker.winid, { long_row, 0 })
       picker:_on_delete()
-      local after_width = vim.api.nvim_win_get_config(picker.winid).width
+      local after_width = win_config(picker.winid).width
       assert_eq(after_width, max_line_width(), "削除後の幅が残りの最長行の表示幅へ再計算される")
       assert_true(after_width < before_width, "最長行の削除でウィンドウ幅が縮む")
     end
@@ -2657,7 +2687,7 @@ suite("picker.lua (キーマップヘルプ)", function()
       help_max = math.max(help_max, vim.fn.strdisplaywidth(line))
     end
     vim.api.nvim_set_current_win(current_win)
-    local help_cfg = vim.api.nvim_win_get_config(help_winid)
+    local help_cfg = win_config(help_winid)
     assert_eq(help_cfg.width, math.max(1, help_max), "ヘルプウィンドウ幅が最長行の表示幅と一致する")
   end
   if help_bufnr and vim.api.nvim_buf_is_valid(help_bufnr) then
@@ -2997,11 +3027,11 @@ suite("picker.lua (バッファプレビュー)", function()
     assert_eq(vim.api.nvim_get_current_win(), picker_winid,
       "p で開いた直後のフォーカスはピッカーのまま")
     if preview_winid and vim.api.nvim_win_is_valid(preview_winid) then
-      local wcfg = vim.api.nvim_win_get_config(preview_winid)
+      local wcfg = win_config(preview_winid)
       assert_eq(wcfg.focusable, true, "プレビューウィンドウは focusable=true")
       assert_eq(wcfg.anchor, "NW", "プレビューウィンドウは anchor=NW で配置される")
       -- ピッカーとプレビューの外枠 (ボーダー含む) が重ならず隣接することを確認する
-      local pcfg = vim.api.nvim_win_get_config(picker_winid)
+      local pcfg = win_config(picker_winid)
       local ppos = vim.api.nvim_win_get_position(picker_winid)
       local pv_pos = vim.api.nvim_win_get_position(preview_winid)
       -- rounded ボーダーは左右上下とも1セル
@@ -3416,7 +3446,7 @@ suite("picker.lua (プレビューのスクロール)", function()
 
     -- プレビューの高さより多くの行がすべて読み込まれている
     local preview_lines_all = vim.api.nvim_buf_get_lines(preview_bufnr, 0, -1, false)
-    local preview_height = vim.api.nvim_win_get_config(preview_winid).height
+    local preview_height = win_config(preview_winid).height
     assert_true(preview_height < 100, "プレビューウィンドウの高さは100行より小さい")
     assert_eq(#preview_lines_all, 100, "プレビューには対象バッファの全100行が読み込まれる")
     assert_eq(preview_lines_all[1], "scroll_line_001", "プレビューの1行目が対象バッファの1行目と一致する")
@@ -4474,7 +4504,7 @@ suite("picker.lua (プレビュー配置計算)", function()
 
   -- 実ウィンドウの外枠 (ボーダー含む) を実際の配置とボーダーから求める
   local function window_outer_box(winid)
-    local wcfg = vim.api.nvim_win_get_config(winid)
+    local wcfg = win_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
     local top, right, bottom, left = 0, 0, 0, 0
     -- nvim_win_get_config の border は 'none' か8要素配列
@@ -4749,7 +4779,7 @@ suite("picker.lua (プレビューの余白追従)", function()
 
   -- 実ウィンドウの外枠 (ボーダー含む) を実際の配置とボーダーから求める
   local function window_outer_box(winid)
-    local wcfg = vim.api.nvim_win_get_config(winid)
+    local wcfg = win_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
     local top, right, bottom, left = 0, 0, 0, 0
     if type(wcfg.border) == "table" then
@@ -4865,7 +4895,7 @@ suite("picker.lua (プレビューの余白追従)", function()
         -- setup() でボーダーを変えてカーソル移動すると実ウィンドウのボーダーも追従する
         config.setup({ window = { border = 'shadow' } })
         vim.api.nvim_exec_autocmds("CursorMoved", { buffer = picker_bufnr })
-        local shadow_cfg = vim.api.nvim_win_get_config(preview_winid)
+        local shadow_cfg = win_config(preview_winid)
         assert_true(type(shadow_cfg.border) == "table"
           and shadow_cfg.border[2] == "" and shadow_cfg.border[8] == "",
           "setup() 後のカーソル移動でプレビューのボーダーが shadow に更新される")
@@ -4883,7 +4913,7 @@ suite("picker.lua (プレビューの余白追従)", function()
         -- setup() でボーダーを変えてプレビューを再描画しても実ウィンドウのボーダーも追従する
         config.setup({ window = { border = 'double' } })
         picker:_render_preview(picker.items[target_row])
-        local double_cfg = vim.api.nvim_win_get_config(preview_winid)
+        local double_cfg = win_config(preview_winid)
         assert_true(type(double_cfg.border) == "table" and double_cfg.border[2] == "═",
           "setup() 後の再描画でプレビューのボーダーが double に更新される")
         local after_redraw = window_outer_box(preview_winid)
@@ -4904,8 +4934,10 @@ suite("picker.lua (プレビューの余白追従)", function()
         vim.fn.win_gotoid(orig_win)
         local reopened2 = Picker.new()
         reopened2:open()
-        local none_cfg = vim.api.nvim_win_get_config(preview_winid)
-        assert_eq(none_cfg.border, "none",
+        local none_cfg = win_config(preview_winid)
+        -- Neovim 0.9.5〜0.11.0 では border='none' でも border フィールドを省略して nil を返す場合があり、
+        -- 0.13.0 では "none" を返すため両方を許容する
+        assert_true(none_cfg.border == nil or none_cfg.border == "none",
           "setup() 後の再表示でプレビューのボーダーが none に更新される")
         local after_none = window_outer_box(preview_winid)
         assert_eq(after_none.left, pbox.right,
@@ -5160,7 +5192,7 @@ suite("picker.lua (右隅配置のプレビュー)", function()
 
   -- 実際のウィンドウの外枠を nvim_win_get_position とボーダーから求める
   local function window_outer_box(winid)
-    local wcfg = vim.api.nvim_win_get_config(winid)
+    local wcfg = win_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
     local t = border_thickness(wcfg.border)
     return {
@@ -5176,7 +5208,7 @@ suite("picker.lua (右隅配置のプレビュー)", function()
   -- 右隅配置のピッカーは get_position が anchor 補正前の値を返すため、
   -- 実際の config の anchor/col・幅・ボーダーから外枠を求める
   local function picker_outer_box(winid)
-    local pcfg = vim.api.nvim_win_get_config(winid)
+    local pcfg = win_config(winid)
     local t = border_thickness(pcfg.border)
     local outer_width = pcfg.width + t.left + t.right
     local left = pcfg.col
@@ -5299,7 +5331,7 @@ suite("picker.lua (右隅配置のプレビュー)", function()
       end
     end
     assert_true(narrow_row ~= nil, "縮小テスト用の対象バッファが一覧に含まれる")
-    local narrow_cfg = vim.api.nvim_win_get_config(narrow_winid)
+    local narrow_cfg = win_config(narrow_winid)
     local narrow_bt = border_thickness(narrow_cfg.border)
     local picker_outer_width = narrow_cfg.width + narrow_bt.left + narrow_bt.right
     vim.api.nvim_win_set_cursor(narrow_winid, { narrow_row, 0 })
@@ -5491,7 +5523,7 @@ suite("picker.lua (relative=win のプレビュー)", function()
 
   -- 実際のウィンドウ外枠を nvim_win_get_position (絶対座標) とボーダーから求める
   local function window_outer_box(winid)
-    local wcfg = vim.api.nvim_win_get_config(winid)
+    local wcfg = win_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
     local t = border_thickness(wcfg.border)
     return {
@@ -5537,7 +5569,7 @@ suite("picker.lua (relative=win のプレビュー)", function()
     local picker_winid = picker.winid
     assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
       "relative=win のピッカーが開く")
-    local pcfg = vim.api.nvim_win_get_config(picker_winid)
+    local pcfg = win_config(picker_winid)
     assert_eq(pcfg.relative, "win", "ピッカーが relative=win で開く")
     local target_row
     for i, item in ipairs(picker.items) do
@@ -6262,8 +6294,12 @@ suite("health.lua", function()
   if ok then
     assert_eq(type(health.check), "function", "health.check が存在する")
     -- ヘッドレス環境でも check() がエラーで落ちないことを確認する
-    local check_ok, check_err = pcall(health.check)
-    assert_true(check_ok, "check() がエラーなく実行できる" .. (check_ok and "" or (": " .. vim.inspect(check_err))))
+    -- Neovim 0.9.5 の vim.health.start() は :checkhealth の実行コンテキスト外では
+    -- Vimscript の s:output が未定義になりエラーになるため、0.10 以降でのみ実 API を直接呼ぶ
+    if vim.fn.has("nvim-0.10") == 1 then
+      local check_ok, check_err = pcall(health.check)
+      assert_true(check_ok, "check() がエラーなく実行できる" .. (check_ok and "" or (": " .. vim.inspect(check_err))))
+    end
 
     -- 呼び出し内容を記録する vim.health のモックを作る
     local function make_mock()
@@ -6388,7 +6424,7 @@ suite("picker.lua (ウィンドウタイトル)", function()
 
   -- nvim_win_get_config の title はチャンク配列なので文字列に結合する
   local function title_text(winid)
-    local title = vim.api.nvim_win_get_config(winid).title
+    local title = win_config(winid).title
     if type(title) == "string" then
       return title
     end
@@ -6408,7 +6444,7 @@ suite("picker.lua (ウィンドウタイトル)", function()
 
   local function assert_title(winid, expected, label)
     assert_eq(title_text(winid), expected, label .. " のタイトルが " .. expected)
-    assert_eq(vim.api.nvim_win_get_config(winid).title_pos, "left",
+    assert_eq(win_config(winid).title_pos, "left",
       label .. " の title_pos が left")
   end
 
@@ -6626,7 +6662,7 @@ suite("picker.lua (ヘルプ配置計算)", function()
   end
 
   local function window_outer_box(winid)
-    local wcfg = vim.api.nvim_win_get_config(winid)
+    local wcfg = win_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
     local t = border_thickness(wcfg.border)
     return {
@@ -6641,7 +6677,7 @@ suite("picker.lua (ヘルプ配置計算)", function()
 
   -- 下寄り anchor のピッカーは位置を設定値と anchor から求める
   local function picker_outer_box(winid)
-    local pcfg = vim.api.nvim_win_get_config(winid)
+    local pcfg = win_config(winid)
     local t = border_thickness(pcfg.border)
     local outer_width = pcfg.width + t.left + t.right
     local outer_height = pcfg.height + t.top + t.bottom
@@ -6936,7 +6972,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
 
   -- nvim_win_get_config の title はチャンク配列なので文字列に結合する
   local function title_text(winid)
-    local title = vim.api.nvim_win_get_config(winid).title
+    local title = win_config(winid).title
     if type(title) == "string" then
       return title
     end
@@ -6987,7 +7023,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
 
   -- ピッカーの実際の設定と anchor から外枠 (ボーダー含む) を求める
   local function picker_outer_box(winid)
-    local pcfg = vim.api.nvim_win_get_config(winid)
+    local pcfg = win_config(winid)
     local t = border_thickness(pcfg.border)
     local outer_width = pcfg.width + t.left + t.right
     local outer_height = pcfg.height + t.top + t.bottom
@@ -7023,7 +7059,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
 
   -- ヘルプの実際の位置とボーダーから外枠を求める
   local function window_outer_box(winid)
-    local wcfg = vim.api.nvim_win_get_config(winid)
+    local wcfg = win_config(winid)
     local pos = vim.api.nvim_win_get_position(winid)
     local t = border_thickness(wcfg.border)
     return {
@@ -7090,7 +7126,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
       help_max = math.max(help_max, vim.fn.strdisplaywidth(line))
     end
     vim.api.nvim_set_current_win(current_win)
-    local hcfg = vim.api.nvim_win_get_config(help_winid)
+    local hcfg = win_config(help_winid)
     assert_eq(hcfg.width, math.max(1, help_max), label .. " のヘルプ幅が最長行に一致する")
     assert_eq(hcfg.height, #help_lines, label .. " のヘルプ高さが行数に一致する")
   end
@@ -7121,7 +7157,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
       local picker_winid = picker.winid
       assert_true(picker_winid ~= nil and vim.api.nvim_win_is_valid(picker_winid),
         case.pos .. " のピッカーが開く")
-      local pcfg = vim.api.nvim_win_get_config(picker_winid)
+      local pcfg = win_config(picker_winid)
       assert_eq(pcfg.anchor, case.anchor, case.pos .. " のピッカーの anchor が " .. case.anchor)
       check_help_placement(case.pos, picker, picker_winid, case.anchor)
       picker:close()
@@ -7265,7 +7301,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
         "ピッカー幅の縮小に合わせてヘルプが再配置される")
       assert_eq(title_text(delete_after_help_winid), " BufCtl Help ",
         "削除後の再配置でもヘルプのタイトルが維持される")
-      assert_eq(vim.api.nvim_win_get_config(delete_after_help_winid).title_pos, "left",
+      assert_eq(win_config(delete_after_help_winid).title_pos, "left",
         "削除後の再配置でもヘルプの title_pos が left")
     end
     delete_picker:close()
@@ -7296,7 +7332,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
       "再表示で既存ピッカーへフォーカスが戻る")
     assert_true(move_help_winid ~= nil and vim.api.nvim_win_is_valid(move_help_winid),
       "ピッカー再表示後もヘルプが開いている")
-    local move_pcfg = vim.api.nvim_win_get_config(move_winid)
+    local move_pcfg = win_config(move_winid)
     assert_eq(move_pcfg.anchor, "NE", "再表示でピッカーが NE 配置へ更新される")
     local move_after_pbox = picker_outer_box(move_winid)
     local move_after_hbox = window_outer_box(move_help_winid)
@@ -7330,7 +7366,7 @@ suite("picker.lua (ヘルプの隣接配置)", function()
     local rel_winid = rel_picker.winid
     assert_true(rel_winid ~= nil and vim.api.nvim_win_is_valid(rel_winid),
       "relative=win のピッカーが開く")
-    local rel_pcfg = vim.api.nvim_win_get_config(rel_winid)
+    local rel_pcfg = win_config(rel_winid)
     assert_eq(rel_pcfg.relative, "win", "ピッカーが relative=win で開く")
     local rel_pbox = picker_outer_box(rel_winid)
     assert_true(rel_pbox.left > 0, "relative=win のピッカーが左端以外に位置する")
