@@ -10,20 +10,20 @@ lua/bufctl/
 ├── config.lua    Configuration with defaults; `setup()` rebuilds from defaults on every call
 ├── bufinfo.lua   Buffer info collection (pure data, no UI)
 ├── picker.lua    Float window picker class (window lifecycle, rendering, keymaps, actions)
-└── health.lua    `:checkhealth bufctl` checks (version, deps, config)
+└── health.lua    `:checkhealth bufctl` checks (version, optional dep, module load, config)
 plugin/
 └── bufctl.lua    Auto-loaded: `require('bufctl')`
 doc/
 └── bufctl.txt    Vim help (`:help bufctl`)
 .github/
 └── workflows/
-    └── test.yml  GitHub Actions CI (tests Neovim 0.9.5 to latest)
+    └── test.yml  GitHub Actions CI (tests, help tags, health)
 ```
 
 ## Entrypoints
 
-- `lua/bufctl/init.lua:1` — module root
-- `M.setup(opts)` — user configuration call
+- `lua/bufctl/init.lua` — module root
+- `M.setup(opts)` — merges config and registers the global `<leader>b` keymap
 - `M.open()` — creates a `Picker` instance and opens it
 - Command `:BufCtl` — equivalent to `M.open()`
 
@@ -33,9 +33,11 @@ doc/
 |---|---|---|
 | `nvim-web-devicons` | No | Gracefully skipped via `pcall` if absent |
 
-No other external deps. Confirmation uses `vim.fn.input` (built-in).
+Requires Neovim 0.9.5+ (verified by `:checkhealth bufctl`). No other external deps. Confirmation uses `vim.fn.input` (built-in).
 
-## Keymaps (BufCtl float window)
+## Keymaps (defaults)
+
+`<leader>b` is a global normal-mode mapping registered by `setup()`. The other keys are buffer-local in the picker; `p`, `P`, and `keymaps.close` also work in the preview window, and `q` / `<Esc>` / `keymaps.help` close the help window.
 
 | Key | Action |
 |---|---|
@@ -44,7 +46,7 @@ No other external deps. Confirmation uses `vim.fn.input` (built-in).
 | `s` | Open selected buffer in a horizontal split |
 | `v` | Open selected buffer in a vertical split |
 | `t` | Open selected buffer in a new tab |
-| `D` | Delete selected buffer (confirms via input if modified) |
+| `D` | Delete selected buffer (current and terminal buffers are rejected; modified buffers require `y` confirmation via `vim.fn.input`) |
 | `p` | Toggle preview of selected buffer (focusable float window) |
 | `P` | Toggle focus between the picker and the preview |
 | `g?` | Show keymap help in a floating window |
@@ -54,11 +56,11 @@ In the preview window, normal cursor motions scroll through all lines of the tar
 
 ## State
 
-Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original return window is saved in `vim.g.bufctl_pre_winid` while the picker is open and cleared on close or external close. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` while the picker is open and restored on close.
+Persists picker window across calls via global vars `vim.g.bufctl_bufnr` and `vim.g.bufctl_winid`. The original return window is saved in `vim.g.bufctl_pre_winid` while the picker is open and cleared on close or external close. The original `guicursor` is saved in `vim.g.bufctl_orig_guicursor` when the picker is opened and restored by `Picker:close()` (the external-close path via `WinClosed` does not restore it).
 
-Auxiliary float windows share state via globals: help uses `vim.g.bufctl_help_winid` / `vim.g.bufctl_help_bufnr`, and preview uses `vim.g.bufctl_preview_winid` / `vim.g.bufctl_preview_bufnr` plus the rendered target buffer `vim.g.bufctl_preview_target_bufnr` and its changedtick `vim.g.bufctl_preview_target_tick` (used to skip reloading and keep the scroll/cursor view when the picker is redisplayed for the same unchanged target). This state is cleaned up when its window or buffer becomes invalid, when `Picker.new()` finds a valid preview but no valid picker window (orphan), and when the picker closes (`Picker:close()` or external close via the `WinClosed` autocmd).
+Auxiliary float windows share state via globals: help uses `vim.g.bufctl_help_winid` / `vim.g.bufctl_help_bufnr`, and preview uses `vim.g.bufctl_preview_winid` / `vim.g.bufctl_preview_bufnr` plus the rendered target buffer `vim.g.bufctl_preview_target_bufnr` and its changedtick `vim.g.bufctl_preview_target_tick` (used to skip reloading and keep the scroll/cursor view when the picker is redisplayed for the same unchanged target). This state is checked lazily and cleaned up when its window or buffer is found invalid, when `Picker.new()` cannot reuse the picker window together with an existing preview (orphan), and when the picker closes (`Picker:close()` or external close via the `WinClosed` autocmd).
 
-Float windows show left-aligned titles on their top border when a border is drawn. The title strings include a space at both ends: `" BufCtl "` (picker), `" BufCtl Help "` (help), and `" BufCtl Preview "` (preview). The help window opens next to the picker on the side with the wider remaining space (right on a tie), touching the picker's outer border without overlap, aligned to the picker's top or bottom by its anchor and clamped to the available screen area. If the help does not fit on the chosen side but fits on the other side, it uses the other side; if it is taller than the available area, its top aligns with the area's top and the bottom may extend past it; if it is wider than the screen, its left edge is clamped to 0 and the right side may extend off-screen. The help is refreshed to follow picker relocation (`_ensure_window`) and size changes after buffer deletion (`_refresh_after_delete`).
+Float windows show left-aligned titles on their top border when a border is drawn. The title strings include a space at both ends: `" BufCtl "` (picker), `" BufCtl Help "` (help), and `" BufCtl Preview "` (preview). The help window opens next to the picker on the side with the wider remaining space (right on a tie), touching the picker's outer border without overlap when it fits on that side. If it does not fit on the chosen side but fits on the other side, it uses the other side. Vertically it is aligned to the picker's top or bottom by its anchor and clamped to the available screen area; if it is taller than the available area, its top aligns with the area's top and the bottom may extend past it. Horizontally, when neither side fits, it is clamped into the screen, so it may overlap the picker; if it is wider than the screen, its left edge is clamped to 0 and the right side may extend off-screen. The help is refreshed to follow picker relocation (`_ensure_window`) and size changes after buffer deletion (`_refresh_after_delete`).
 
 ## Language
 
@@ -69,7 +71,7 @@ Code comments are in Japanese. User-facing text—`:help bufctl`, the `g?` keyma
 Run the test suite with:
 
 ```bash
-nvim --headless --cmd "set rtp+=." -l tests/run.lua
+nvim --headless --clean -l tests/run.lua
 ```
 
 or `make test`. No test framework dependency — runner is plain Lua with Neovim API. Exit code 0 = all pass.
