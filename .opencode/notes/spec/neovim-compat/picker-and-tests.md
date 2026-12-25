@@ -2,12 +2,14 @@
 topic: picker-and-tests
 kind: spec
 updated: 2026-12-25
-commit: 7197553
+commit: f258507
 ---
 
 # picker-and-tests
 
 ## 現在の仕様
+
+- プラグイン全体の仕様は `spec/bufctl/` 配下の各ノートを参照。このノートは Neovim バージョン互換に関する差分・制約を扱う。
 
 ### 対応バージョンと CI
 
