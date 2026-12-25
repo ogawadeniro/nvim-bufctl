@@ -2,7 +2,7 @@
 topic: docs
 kind: spec
 updated: 2026-12-25
-commit: f258507
+commit: 186b7c7
 ---
 
 # docs
@@ -11,7 +11,6 @@ commit: f258507
 
 ### ユーザー向けドキュメント
 
-- ユーザー向け文言（`:help bufctl`、`g?` のヘルプウィンドウ、通知メッセージ、`README.md`）は英語で書く。コードコメントは日本語で書く。
 - `README.md`:
   - 冒頭でピッカーの開き方と主なキー（`<Enter>` / `s` / `v` / `t` / `D` / `p` / `P` / `g?` / `q`・`<Esc>`）、プレビューの挙動、各フロートのタイトル、キーマップヘルプの配置ルールを説明する。
   - Requirements: Neovim 0.9.5+。

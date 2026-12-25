@@ -2,7 +2,7 @@
 topic: overview
 kind: spec
 updated: 2026-12-25
-commit: f258507
+commit: 186b7c7
 ---
 
 # overview
@@ -19,7 +19,7 @@ commit: f258507
 - `lua/bufctl/health.lua` — `:checkhealth bufctl` のチェック。詳細は `spec/bufctl/health.md`。
 - `doc/bufctl.txt` / `README.md` — 英語のユーザー向けドキュメント。詳細は `spec/bufctl/docs.md`。
 - `tests/run.lua` / `Makefile` / `.github/workflows/test.yml` — テストと CI。詳細は `spec/bufctl/tests-ci.md`（バージョン互換の詳細は `spec/neovim-compat/picker-and-tests.md`）。
-- `AGENTS.md` — `.opencode/notes/INDEX.md` 以下のコンテキストノートへの参照入口。
+- `AGENTS.md` — 開発の規約と `.opencode/notes/INDEX.md` 以下のコンテキストノートへの参照入口。
 
 ### 公開 API（`lua/bufctl/init.lua`）
 
